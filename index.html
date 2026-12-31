@@ -4,11 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="v1.0.32">
+<meta name="build" content="v1.0.33">
 <title>围棋死活大师 · 过关斩将</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="medal-wall.css">
 <link rel="stylesheet" href="play-adapt.css">
+<link rel="stylesheet" href="review-list.css">
+<link rel="stylesheet" href="review-replay.css">
 <!--PWA-HEAD-->
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#B94A13">
@@ -61,7 +63,7 @@
         <div class="shortcuts">
           <button type="button" id="homeErrors" data-go="wrong" aria-controls="tab-wrong">
             <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#217aa5" d="M2 10Q10 5 24 10Q38 5 46 10V42Q36 39 24 44Q12 39 2 42Z"/><path fill="#fffdfa" stroke="#185272" stroke-width="2" d="M5 7Q14 4 24 9Q34 4 43 7V37Q34 34 24 39Q14 34 5 37ZM24 9V39"/><path fill="#ffbd26" d="M32 5h6v16l-3-3-3 3Z"/></svg>
-            <span>错题本<small><b id="homeWrong">0</b> 道待复习</small></span>
+            <span>错题本<small><b id="homeWrong">0</b><span id="homeWrongLabel"> 道待复习</span></small></span>
           </button>
           <button type="button" id="homeMedals" data-go="medals" aria-controls="tab-medals">
             <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#008675" d="M12 21L7 46l15-6 16 6-3-25Z"/><circle fill="#f6ad14" cx="23" cy="19" r="18"/><circle fill="#ffcd43" cx="23" cy="18" r="14"/><path fill="#fff5bc" d="M23 6l4 7 8 2-6 6 1 8-7-4-7 4 1-8-6-6 8-2Z"/></svg>
@@ -85,11 +87,9 @@
       <button type="button" class="btn" data-go="challenge">回去闯关</button>
     </div>
   <details class="fold card wrong-card" id="wrongDetails" open>
-    <summary><span>复习错题</span><b class="fold-meta"><span id="wrongN">0</span> 道</b></summary>
+    <summary><span>复习进度</span><b class="fold-meta"><span id="wrongN">0</span> 道</b></summary>
     <div class="foldbody">
-      <div class="hint">点一条不限时重做。不看答案、整题一次走对，就会移出错题集。</div>
-      <button type="button" id="wrongMore" class="hide" aria-expanded="false" aria-controls="wrongList">查看全部</button>
-      <div id="wrongList" class="wrongList"></div>
+
     </div>
   </details>
 
@@ -134,7 +134,7 @@
             <small id="roundLine">本轮 0 / 100 题</small>
           </div>
         </div>
-        <p class="hint">正确率按今天两档闯关的整题结果计算，跳过和超时也算错。错题复习另计。</p>
+        <p class="hint">正确率按今天两档闯关的整题结果计算，跳过和超时也算错。今天另走完 <b id="tdReview">0</b> 道复习题。</p>
         <section class="record-block">
         <h2>活跃地图</h2>
         <div class="row"><span>看多久</span>
@@ -216,7 +216,8 @@
         <li><b>今天</b>「每日节奏」可选自由或固定时间；固定时间做完当天额度会提醒休息，也可以「再来 5 分钟」。</li>
         <li><b>勋章墙</b>点导航栏「勋章」或首页的「我的勋章」，查看 28 枚勋章。点一枚查看条件与进度。重刷保留已获勋章，手动跳过的题目不计入成就。</li>
         <li><b>本周打卡</b>周一到周日，每天完成一道闯关题即可点亮星星。点打卡卡片查看记录。</li>
-        <li><b>活跃地图 / 错题集</b>在「记录」查看每天的题量和连续练习天数。做错的题会进错题集。重做时不看答案、整题一次走对即可移出；看过答案或走错后，可点「重新挑战」。复习不影响闯关成绩。</li>
+        <li><b>活跃地图 / 错题集</b>在「记录」查看每天的题量和连续练习天数。答错、超时或跳过的题会进错题本。分别隔 1、3、7 天独立做对，计入已掌握。走错从头算，看答案当天不推进。第二次到期起可能旋转或翻转棋形。</li>
+        <li><b>优先复习</b>闯关前优先练当前难度的到期题，每天两档合计最多 10 道，可跳过。复习不限时，不占闯关时间，也不改变闯关成绩。</li>
       </ol>
       <div class="howbox">
         <div class="howt">轮次怎么加</div>
@@ -280,7 +281,7 @@
       </div>
       <canvas id="scanCanvas" class="hide"></canvas>
 
-      <label class="chk"><input type="checkbox" id="withWrong" checked> 连错题记录一起搬</label>
+      <label class="chk"><input type="checkbox" id="withWrong" checked> 带上错题、复习进度和已掌握的题</label>
       <label class="chk"><input type="checkbox" id="withMap" checked> 连活跃地图一起搬</label>
       <div class="hint" id="codeHint">导入默认覆盖本机当前档案（名字、进度、勋章、今日统计、错题、地图）；勾选「导入为新档案」则另建一个孩子。</div>
     </div>
@@ -288,7 +289,7 @@
   </div>
   </details>
 
-  <div class="foot">题库来自 2001 年《围棋死活大师-过关斩将》原盘 · 仅供自家练习使用 · <span class="ver">版本 v1.0.32</span>
+  <div class="foot">题库来自 2001 年《围棋死活大师-过关斩将》原盘 · 仅供自家练习使用 · <span class="ver">版本 v1.0.33</span>
 <!--PWA-UPDATE--><br><button class="chk" id="checkUpdate">检查更新</button><!--/PWA-UPDATE-->
   </div>
   </section>
@@ -356,6 +357,7 @@
         <button class="btn ghost hide" id="nextBtn">下一题</button>
       </div>
       <div class="play-extras">
+        <button class="btn quiet hide" id="skipReviews">跳过今天的复习，直接闯关</button>
         <button class="btn quiet" id="skipBtn">跳过本题（记 1 错）</button>
         <button class="btn quiet danger-action hide" id="restartGuan">重新开始本关</button>
       </div>
@@ -380,8 +382,9 @@
   <h2 id="backupTitle">备份进度</h2>
   <p id="backupProfile"></p>
   <img id="backupQr" class="hide" alt="当前孩子的练习进度二维码">
-  <p id="backupScope">含进度、勋章、战绩、错题和近 180 天题量。<br>中途落子和设置请用完整文件备份。</p>
+  <p id="backupScope">含进度、勋章、战绩、错题、复习进度和近 180 天题量。<br>中途落子和设置请用完整文件备份。</p>
   <p id="backupTip" role="status"></p>
+  <button type="button" class="btn hide" id="backupFileFallback">导出完整备份文件</button>
   <div class="backup-actions">
     <button type="button" class="btn ghost" id="backupCancel" autofocus>返回</button>
     <button type="button" class="btn" id="backupConfirm" disabled>确认备份</button>
@@ -546,6 +549,10 @@
 <script src="sfx.js"></script>
 <script src="medals.js"></script>
 <script src="medal-art.js"></script>
+<script src="review.js"></script>
+<script src="review-list.js"></script>
+<script src="review-replay.js"></script>
+<script src="review-flow.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

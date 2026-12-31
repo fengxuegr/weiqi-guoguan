@@ -1,3 +1,15 @@
+/* 复习页已在题干列出题号，隐藏重复的闯关记录。 */
+#play.reviewing .pinfo { display:none }
+#play.reviewing .acts:has(#reviewRetry:not(.hide)) .btn {
+  padding-inline: 3px;
+  font-size: clamp(14px, 3.8vw, 17px);
+}
+@media (max-width: 359px), (orientation: landscape) and (max-height: 540px) {
+  #play.reviewing .acts .btn { padding-inline: 3px; font-size: 14px }
+  #play.reviewing .acts { gap: 5px }
+  #play.reviewing .play-actions { gap: 4px }
+}
+
 /* 平板横屏：棋盘和题目操作各在同一条水平中线上。 */
 @media (orientation: landscape) and (min-width: 760px) {
   #play:not(.showing-result, .daily-rest) {

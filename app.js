@@ -18,6 +18,9 @@ const LEVELS = [
   { nm: "段位", g: 1, icon: "leaf", c: "#4f7a3f", cd: "#2f5426", bg: "#eef4ea" }
 ];
 
+const validBackupDate = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && shiftDay(d, 0) === d;
+const backupInt = n => Number.isSafeInteger(n) && n >= 0 && n <= 2147483647;
+
 /* ---------- 存档 ---------- */
 // moves：本题已落的手（[r,c,color]），存下来是为了返回/切后台/刷新回来能接着走
 // movesFor：这些手属于哪一题（存 L.done）。换题后旧的手对不上就不再重放，防止把上一题的棋子搬到新题上。
@@ -26,7 +29,7 @@ function blankDay() { return { d: "", n: 0, sec: 0, fo: 0, fa: 0, bonus: 0 }; } 
 function blankStat() { return { guans: 0, runs: 0, timeout: 0, skip: 0, wrong: 0, ok: 0 }; }
 let SEQ = 1;
 function newProfile(name) {
-  return { id: SEQ++, name: name || "孩子 1", lv: [blankLv(), blankLv()], today: blankDay(), hist: {}, wrong: [], stat: blankStat(), medals: Medals.blank() };
+  return { id: SEQ++, name: name || "孩子 1", lv: [blankLv(), blankLv()], today: blankDay(), hist: {}, wrong: [], review: Review.blank(), stat: blankStat(), medals: Medals.blank() };
 }
 function createProfile(name) {
   const p = newProfile(name);
@@ -146,9 +149,12 @@ function normalize(o) {
       p.lv = [normLv((pr.lv || [])[0]), normLv((pr.lv || [])[1])];
       p.today = Object.assign(blankDay(), pr.today || {});
       p.hist = (pr.hist && typeof pr.hist === "object") ? pr.hist : {};
-      p.wrong = Array.isArray(pr.wrong) ? pr.wrong.slice(0, 100) : [];
+      p.wrong = Array.isArray(pr.wrong) ? pr.wrong.slice(0, Review.capacity) : [];
       p.stat = Object.assign(blankStat(), pr.stat || {});
       p.medals = Medals.valid(pr.medals) ? pr.medals : null;
+      if (Review.validLog(pr.review)) p.review = pr.review;
+      // 旧版的一次订正不能等同三次掌握。已获得的勋章（earned）和日期均保留。
+      else if (p.medals) p.medals = { ...p.medals, fixed: [] };
       return p;
     })
   };
@@ -214,13 +220,20 @@ function mergeProfile(base, next, shared) {
       if (!sameState(base.hist[date], record)) result.hist[date] = counters(base.hist[date] || {}, record, shared.hist[date] || {});
     }
   }
+  if (!sameState(base.review, next.review)) {
+    if (!sameState(base.review, shared.review)) throw new Error("review progress conflict");
+    result.review = next.review;
+  }
   if (!sameState(base.wrong, next.wrong)) {
     const key = item => `${item.lv}:${item.idx}`;
     const prior = new Map(base.wrong.map(item => [key(item), item]));
     const modified = next.wrong.filter(item => !sameState(item, prior.get(key(item))));
+    const current = new Map(shared.wrong.map(item=>[key(item),item]));
+    if (modified.some(item=>!sameState(prior.get(key(item)),current.get(key(item)))))
+      throw new Error("review item conflict");
     const retained = new Set(next.wrong.map(key));
     const changed = new Set(modified.map(key));
-    result.wrong = modified.concat(shared.wrong.filter(item => !changed.has(key(item)) && (!prior.has(key(item)) || retained.has(key(item))))).slice(0, 100);
+    result.wrong = modified.concat(shared.wrong.filter(item => !changed.has(key(item)) && (!prior.has(key(item)) || retained.has(key(item))))).slice(0, Review.capacity);
   }
   return result;
 }
@@ -507,6 +520,7 @@ function renderToday() {
   ensureToday();
   renderWeek(p);
   const fo = p.today.fo, fa = p.today.fa;
+  $("tdReview").textContent = p.review.d === p.today.d ? p.review.n : 0;
   $("tdBreakdown").textContent = fo + " 对 · " + fa + " 错";
   $("homeCount").textContent = $("tdN").textContent = p.today.n;
   $("homeMinutes").textContent = $("tdMin").textContent = Math.round(p.today.sec / 60);
@@ -615,39 +629,6 @@ function renderStreak() {
   $("habit").textContent = streak ? "连续练习 " + streak + " 天" : "每关 10 题 · 加油！";
 }
 
-function renderWrong(all = false) {
-  const p = prof(), n = p.wrong.length;
-  $("homeWrong").textContent = $("wrongN").textContent = n;
-  $("wrongDetails").classList.toggle("hide", !n);
-  $("wrongEmpty").classList.toggle("hide", !!n);
-  const more = $("wrongMore");
-  more.classList.toggle("hide", n <= 8);
-  more.setAttribute("aria-expanded", String(all));
-  more.textContent = all ? "只看最近 8 道" : "查看全部 " + n + " 道";
-  const box = $("wrongList");
-  box.replaceChildren();
-  (all ? p.wrong : p.wrong.slice(0, 8)).forEach(it => {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "wrow";
-    const lv = LEVELS[it.lv] ? LEVELS[it.lv].nm : "";
-    for (const [cls,text] of [
-      ["wn", `${lv} · 第${it.round}轮 第${it.guan}关`],
-      ["wr", `第 ${it.ti} 题 · ${it.reason}`],
-      ["wrong-date", it.d || ""]
-    ]) {
-      const part = document.createElement("span");
-      part.className = cls;
-      part.textContent = text;
-      row.appendChild(part);
-    }
-    row.onclick = () => practiceWrong(it);
-    box.appendChild(row);
-  });
-}
-
-$("wrongMore").onclick = () => renderWrong($("wrongMore").getAttribute("aria-expanded") !== "true");
-
 // 只标已完成和当前题。存档没有逐题的对错顺序，成绩单独显示。
 function renderProgress(id, done, current = false) {
   const dots = $(id);
@@ -678,7 +659,7 @@ function selectTab(tab) {
   });
   $("home").dataset.tab = tab;
   if (tab === "medals") renderMedalWall();
-  if (tab === "wrong") $("wrongDetails").open = true;
+  if (tab === "wrong") { $("wrongDetails").open = true; renderWrong(true); }
   window.scrollTo(0, 0);
 }
 document.querySelectorAll("#mainNav button, [data-go]").forEach(button => {
@@ -1045,16 +1026,8 @@ function draw(from) {
 function branchStep(lines, st, r, c, question) {
   let aliveOK = lines.filter(b => { const p = b[st]; return p && p[0] === r && p[1] === c; });
   if (!aliveOK.length) return { alive: aliveOK, hit: false, white: null, step: st, done: false };
-  // 一题有多解时，若题目自带一条"首选解" q，走到该线路上的点时优先沿用这条线路，
-  // 避免共享前缀的另一条短解把题目提前判完（如级位 541 题）。
-  const preferred = (question && question.qa && question.qa.length) ? question.q : null;
-  if (preferred && preferred[st] && preferred[st][0] === r && preferred[st][1] === c) {
-    const exact = aliveOK.filter(b => b[st] && b[st][0] === r && b[st][1] === c &&
-      b.length === preferred.length &&
-      b.every((p, i) => p[0] === preferred[i][0] && p[1] === preferred[i][1]));
-    if (exact.length) aliveOK = exact;
-  }
-  const line = aliveOK[0];
+  // 按题库的首选解确定白棋应手，相同应手下保留后续的其他黑棋正解。
+  const line = aliveOK[0];  // 构建器将首选解 q 存在 qa[0]。
   let s = st + 1;
   const white = s < line.length ? line[s] : null;
   if (white) {
@@ -1188,7 +1161,8 @@ function tiFailed(reason, r, c) {
     reason: reason === "wrong" ? "落子错误" : (reason === "skip" ? "主动跳过" : "超时"),
     d: date, round: L.round, guan: failedGuan, ti: failedTi
   };
-  p.wrong = [item].concat(p.wrong.filter(w => !(w.lv === item.lv && w.idx === item.idx))).slice(0, 100);
+  if (reason === "wrong") item.err = Review.errorAt(cur,alive[0],step,r,c);
+  p.wrong = [item].concat(p.wrong.filter(w => !(w.lv === item.lv && w.idx === item.idx)));
   const wrongN = L.wrong, okN = correctOf(L), restN = N_TI - L.guanDone;
   const guanEnd = L.guanDone >= N_TI;
   if (guanEnd) pendingResult = settleGuan(L, S.sel, p.stat);   // 第 10 题：当场结算并存档
@@ -1335,7 +1309,14 @@ function aliveLines() {
   });
   return out;
 }
+// 正式闯关答错后可能隔天才看解答。按实际查看日登记，不让跟走变成独立复习。
+function noteChallengeAnswer() {
+  const w = prof().wrong.find(item => item.lv === S.sel && DATA[item.lv].p[item.idx] === cur);
+  const day = todayStr();
+  if (w && w.seen !== day && w.stage !== 3) { Review.seen(w,day); save(); }
+}
 function markLine(idx) {
+  noteChallengeAnswer();
   const svg = $("svg"), marks = $("marks");
   const lines = aliveLines();
   ansIdx = idx;
@@ -1392,6 +1373,7 @@ function showAnswerRow() {
   markLine(0);
 }
 function startPractice() {
+  noteChallengeAnswer();
   const lines = aliveLines();
   practiceLine = (lines[ansIdx] && lines[ansIdx].line) || [];
   if (!practiceLine.length) return;
@@ -1422,9 +1404,11 @@ function toggleGuide() {
   if (peekAns) {
     if (wrongReview) {
       wrongReview.independent = false;
+      Review.seen(wrongReview.item,todayStr());
+      save();
       practiceLine = aliveLines()[0]?.line || [];
       $("reviewRetry").classList.remove("hide");
-    }
+    } else noteChallengeAnswer();
     markGuide();
   }
   $("ansBtn").textContent = peekAns ? "收起答案" : "看答案";
@@ -1460,9 +1444,9 @@ function onPracticeTap(e) {
   const j = branchStep(alive, step, r, c, cur);
   if (!j.hit) {
     if (wrongReview) {
-      wrongReview.independent = false;
+      failReview(r,c);
       $("reviewRetry").classList.remove("hide");
-      fb("这手不对，本次会保留错题。可以继续学，或点「重新挑战」。", "no");
+      fb("走错了，明天从 0/3 再练。", "no");
     } else fb(peekAns ? "这手不对，照编号走。" : "这手不对。记不住就点「看答案」偷看一眼。", "no");
     return;
   }
@@ -1486,6 +1470,9 @@ function onPracticeTap(e) {
 }
 function hideAnswer() {
   wrongReview = null;
+  $("play").classList.remove("reviewing");
+  $("clock").removeAttribute("title");
+  $("skipReviews").classList.add("hide");
   $("reviewRetry").classList.add("hide");
   $("ansBtn").classList.add("hide");
   $("ansBtn").textContent = "看正解";
@@ -1537,69 +1524,6 @@ function showTimeUp() {
   acts.appendChild(quitBtn);
 }
 
-/* ---------- 错题练习 ---------- */
-function wrongReviewTip() {
-  if (peekAns) return "可以跟着编号走。本次会保留错题；学完可点「重新挑战」。";
-  if (!wrongReview.independent) return "本次会保留错题，点「重新挑战」可以从头独立再做。";
-  return "不看答案、整题一次走对，就会移出错题集。不计分、不限时。";
-}
-function finishWrongReview() {
-  $("ansBtn").classList.add("hide");
-  if (!wrongReview.independent) {
-    fb("整条走完了！这题仍在错题集，可以再独立挑战一次。", "ok");
-    return;
-  }
-  const { item, profileId } = wrongReview;
-  const p = S.profiles.find(profile => profile.id === profileId);
-  if (p && p.wrong.includes(item)) {
-    p.wrong = p.wrong.filter(w => w !== item);
-    awardMedals(p, todayStr(), { review:item });
-    save();
-    showMedalWin("medalToast");
-  }
-  $("reviewRetry").classList.add("hide");
-  fb("已掌握，已移出错题集！", "ok");
-}
-function practiceWrong(it) {
-  const q = DATA[it.lv]?.p[it.idx];
-  if (!q) return;
-  const retrying = wrongReview?.item === it;
-  hideAnswer();
-  cur = q;
-  practiceLine = null;
-  practice = true;
-  wrongReview = { item: it, profileId: prof().id, independent: true };
-  placed = []; step = 0; answered = false; wrongMarks = [];
-  firstMove = true;
-  stopCd();
-  alive = cur.qa?.length ? cur.qa.slice() : [cur.q || []];
-  $("home").classList.add("hide");
-  $("play").classList.remove("hide");
-  $("whoPanel").classList.add("hide");
-  $("whoBtn").setAttribute("aria-expanded", "false");
-  window.scrollTo?.(0, 0);
-  $("fb").classList.remove("hide");
-  if (!retrying) { dayBind(); startDayTimer(); }   // 重新挑战不重置当天累计时长
-  $("phead").textContent = "错题练习 · " + LEVELS[it.lv].nm + "第 " + (cur.no || "?") + " 号";
-  $("playScore").classList.add("hide");
-  $("playDots").classList.add("hide");
-  showQuestionHeading("错题练习", LEVELS[it.lv].nm + " · 第 " + (cur.no || "?") + " 号");
-  $("pno").textContent = cur.no || "—";
-  $("pbest").textContent = prof().lv[it.lv].bestRound || 0;
-  $("pcount").textContent = 0;
-  $("pwrong").textContent = 0;
-  $("clock").className = "done";
-  $("clock").textContent = "练习 · 不计时";
-  $("restartGuan").classList.add("hide");
-  $("ansBtn").textContent = "看答案";
-  $("ansBtn").classList.remove("hide");
-  $("reviewRetry").onclick = () => practiceWrong(it);
-  hideMask();
-  draw();
-  fb(wrongReviewTip(), "");
-  showNext("返回首页", goHome);
-}
-
 /* ---------- 开始 / 继续 ---------- */
 function startRun() {
   const L = slotState();
@@ -1634,10 +1558,11 @@ function stashLeft() {
 }
 function goHome() {
   if ($("play").classList.contains("hide")) return;
+  const fromBook = wrongReview && !wrongReview.batch.priority;
   stashLeft();
   clearTimeout(autoTimer); autoTimer = null;
   stopCd(); stopDayTimer();
-  recordDayTime();
+  if (!wrongReview) recordDayTime();
   save();
   SFX.cancel();
   practice = false;
@@ -1647,20 +1572,17 @@ function goHome() {
   $("dayline").classList.add("hide");
   $("play").classList.add("hide");
   $("home").classList.remove("hide");
-  selectTab("challenge");
+  selectTab(fromBook ? "wrong" : "challenge");
   renderHome();
   if (newMedals.length) showMedalWin("medalToast");
 }
 
-$("resume").onclick = () => {
-  if (!slotState().active) startRun();
-  enterPlay();
-};
+$("resume").onclick = reviewBeforeChallenge;
 $("newRun").onclick = () => {
   const L = slotState();
   if (L.active && !confirm("从第 1 轮第 1 关重新开始？\n\n本难度全部进度会清空；最佳轮次和已获勋章保留。")) return;
   startRun();
-  enterPlay();
+  reviewBeforeChallenge();
 };
 $("quit").onclick = goHome;
 $("whoBtn").onclick = () => {
@@ -1812,24 +1734,22 @@ function unpackMap(m) {
   for (const [offset, n] of extra) out[shiftDay(end, -offset)] = n;
   return out;
 }
-function packPortable(withWrong, withMap, p = prof(), wrongLimit = 60) {
+function packPortable(withWrong, withMap, p = prof()) {
   const date = todayStr();
   const t = p.today?.d === date ? p.today : blankDay();
   const o = {
     v: 6, nm: p.name, at: Date.now(),
     lv: p.lv.map(L => [L.round, L.done, L.guanDone, L.wrong, L.active ? 1 : 0, L.plays, L.bestRound]),
     t: [date, t.n, t.sec, t.fo, t.fa],
-    s: p.stat, a: Medals.pack(p.medals)
+    s: p.stat, a: Medals.pack(p.medals), r: p.review || Review.blank()
   };
   if (withMap) { const m = packMap(p, date); if (m) o.m = m; }
-  if (withWrong) o.w = p.wrong.slice(0, wrongLimit).map(w => [w.lv, w.idx, RCODE[w.reason] || 1, dayOffset(w.d, date), w.round || 1]);
+  if (withWrong) o.w = p.wrong.map(w => Review.pack(w,date));
   return JSON.stringify(o);
 }
 function cleanName(s) {
   return Array.from(String(s || "").replace(/[<>]/g, "").replace(/\s+/g, " ")).slice(0, 12).join("").trim();
 }
-const validBackupDate = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && shiftDay(d, 0) === d;
-const backupInt = n => Number.isSafeInteger(n) && n >= 0 && n <= 2147483647;
 function validatePortable(o) {
   if (!o || o.v !== 6) throw new Error("不是这个应用的进度码");
   const valid = (ok, field) => { if (!ok) throw new Error(field + "记录不完整或格式不正确"); };
@@ -1839,9 +1759,8 @@ function validatePortable(o) {
   if (o.t !== undefined) valid(Array.isArray(o.t) && o.t.length >= 5 && validBackupDate(o.t[0]) && o.t.slice(1, 5).every(backupInt), "今日");
   if (o.s !== undefined) valid(o.s && typeof o.s === "object" && !Array.isArray(o.s) &&
     Object.keys(blankStat()).every(k => o.s[k] === undefined || backupInt(o.s[k])), "战绩");
-  if (o.w !== undefined) valid(Array.isArray(o.w) && o.w.length <= 100 && o.w.every(a =>
-    Array.isArray(a) && a.length >= 4 && a.slice(0, 5).every(backupInt) &&
-    a[0] <= 1 && a[1] < bankLenOf(a[0]) && a[3] <= 365250), "错题");
+  if (o.r !== undefined) valid(Review.validLog(o.r), "每日复习");
+  if (o.w !== undefined) valid(Review.validRows(o.w, o.t?.[0] || o.m?.[0] || todayStr()), "错题");
   if (o.m !== undefined && o.m !== null) {
     const m = o.m;
     valid(Array.isArray(m) && validBackupDate(m[0]) && typeof m[1] === "string" &&
@@ -1884,13 +1803,11 @@ function applyPortable(o, p) {
       p.hist[d] = { n: Math.max(cur.n || 0, m[d]), sec: cur.sec || 0 };
     });
   }
+  p.review = o.r ? copyState(o.r) : Review.blank();
+  if (!o.r) p.medals.fixed = [];
   if (Array.isArray(o.w)) {
     const backupDay = o.t?.[0] || o.m?.[0] || todayStr();
-    p.wrong = o.w.map(([lv, idx, reason, offset, round]) => ({
-      lv, idx, reason: RNAME[reason] || "落子错误",
-      d: shiftDay(backupDay, -offset), round: round || 1,
-      guan: Math.floor(idx / N_TI) + 1, ti: (idx % N_TI) + 1, no: DATA[lv].p[idx].no
-    }));
+    p.wrong = o.w.map(row=>Review.unpack(row,backupDay));
   }
 }
 const PLAIN_MAX = 1200;     // 不压缩也不超过这个长度就直接出明文码：iOS 16.4 以下的旧设备解不了 gzip
@@ -2093,7 +2010,8 @@ async function openProgressBackup() {
     const p = readBackupSnapshot().profiles.find(item => item.id === prof().id);
     if (!p || saveBlocked) throw new Error("档案已变更");
     $("backupProfile").textContent = p.name + " · " + todayStr();
-    const code = await encodeCode(packPortable(true, true, p, 100));
+    const code = await encodeCode(packPortable(true, true, p));
+    if (code.length>2953) throw new Error("二维码容量不足");
     const file = await makeProgressPng(code);
     if (qrPreview !== preview || !backupDialog.open) return;
     preview.file = file;
@@ -2106,15 +2024,23 @@ async function openProgressBackup() {
       : "确认后将下载二维码图片。要存入相册，也可以长按二维码保存。";
     confirmBtn.disabled = false;
   } catch {
-    if (qrPreview === preview) tip.textContent = "二维码生成失败，请重试，或到「我的」导出完整备份。";
+    if (qrPreview === preview) {
+      tip.textContent = "无法用一张二维码完整保存记录。请导出完整文件保留全部档案，恢复时到「我的」导入文件。";
+      $("backupFileFallback").classList.remove("hide");
+    }
   }
 }
 $("recordBackup").onclick = $("maskBackup").onclick = openProgressBackup;
+$("backupFileFallback").onclick = () => {
+  if (exportBackupFile()) backupDialog.close();
+  else $("backupTip").textContent = $("backup-file-status").textContent;
+};
 $("backupCancel").onclick = () => backupDialog.close();
 backupDialog.onclose = () => {
   if (backupDialog.open) return;
   if (qrPreview?.url) URL.revokeObjectURL(qrPreview.url);
   qrPreview = null;
+  $("backupFileFallback").classList.add("hide");
   $("backupQr").removeAttribute("src");
   $("backupQr").classList.add("hide");
 };
@@ -2284,6 +2210,10 @@ function validateBackupFile(payload) {
   const progressFields = ["round", "done", "guanDone", "wrong", "plays", "active", "left", "bestRound"];
   const profiles = data.profiles.map(p => {
     const keys = ["id", "name", "lv", "today", "hist", "wrong", "stat"];
+    if (p?.review !== undefined) {
+      check(Review.validLog(p.review), "每日复习");
+      keys.push("review");
+    }
     if (p?.medals !== undefined) {
       check(Medals.valid(p.medals), "勋章");
       keys.push("medals");
@@ -2309,13 +2239,15 @@ function validateBackupFile(payload) {
     check(record(p.hist) && Object.entries(p.hist).every(([day, value]) =>
       validBackupDate(day) && counters(value, ["n", "sec"])), "历史练习");
     check(counters(p.stat, Object.keys(blankStat())), "战绩");
-    check(Array.isArray(p.wrong) && p.wrong.length <= 100 && p.wrong.every(w =>
-      fields(w, ["lv", "idx", "no", "reason", "d", "round", "guan", "ti"]) && [0, 1].includes(w.lv) &&
+    check(Array.isArray(p.wrong) && p.wrong.length <= Review.capacity && p.wrong.every(w =>
+      Review.validItem(w) && [0, 1].includes(w.lv) &&
       backupInt(w.idx) && w.idx < bankLenOf(w.lv) && backupInt(w.no) && typeof w.reason === "string" &&
       Object.prototype.hasOwnProperty.call(RCODE, w.reason) &&
       validBackupDate(w.d) && backupInt(w.round) && w.round > 0 && backupInt(w.guan) && w.guan > 0 &&
       backupInt(w.ti) && w.ti > 0 && w.ti <= N_TI), "错题");
-    return { ...p, lv, medals:p.medals || Medals.migrate({ ...p, lv }) };
+    check(new Set(p.wrong.map(Review.key)).size === p.wrong.length, "重复错题");
+    const medals = p.medals || Medals.migrate({ ...p, lv });
+    return { ...p, lv, review:p.review || Review.blank(), medals:p.review ? medals : {...medals,fixed:[]} };
   });
   return { ...data, profiles };
 }
@@ -2438,7 +2370,8 @@ $("resetAll").onclick = () => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { stashLeft(); pauseCd(); stopDayTimer(); save(); }   // 切后台可能就被系统杀掉，先存
-  else if (!$("play").classList.contains("hide") && !$("play").classList.contains("daily-rest")) { resumeCd(); startDayTimer(); }
+  else if (!$("play").classList.contains("hide") && !$("play").classList.contains("daily-rest") && !wrongReview) { resumeCd(); startDayTimer(); }
+  else if (!$("home").classList.contains("hide")) renderWrong();
 });
 
 /* ---------- 勋章墙 ---------- */
@@ -2479,8 +2412,8 @@ function renderMedalLink() {
 const wallHints = [
   "每完成一轮获得一枚。重刷保留已获勋章，手动跳过部分题目的轮次不发章。",
   "只计正式闯关。答错、跳过或超时都会中断连对。重试的关卡不算一次通过。",
-  "每天完成一道闯关题或独立订正一道错题就算练习一天。休息不会清零。",
-  "在错题本中不看答案、一次走对整题才算独立订正。每道错题只计一次。"
+  "每天完成一道闯关题或独立做对一道复习题就算练习一天。休息不会清零。",
+  "分别隔 1、3、7 天独立做对才算掌握。每题只计一次，旧版已获勋章保留。"
 ];
 function showMedalGroup(group) {
   const m = prof().medals, has = id => Medals.own(m.earned,id);

@@ -15,7 +15,7 @@ const Medals = (() => {
   [30,50,100].forEach((n,i) => add("streak"+n, ["连战连捷","势如破竹","百发百中"][i],1,"连续答对 "+n+" 题","streak",n));
   add("clean10","稳如磐石",1,"连续 10 关一次通过","clean",10);
   [7,30,100,365].forEach((n,i) => add("days"+n,["七日之约","日积月累","百日磨剑","持之以恒"][i],2,"累计练习 "+n+" 天","days",n));
-  [10,50,100].forEach((n,i) => add("fix"+n,["知错能改","查漏补缺","百炼成钢"][i],3,"独立订正 "+n+" 道错题","fixed",n));
+  [10,50,100].forEach((n,i) => add("fix"+n,["知错能改","查漏补缺","百炼成钢"][i],3,"累计掌握 "+n+" 道不同错题","fixed",n));
   add("comeback","迎难而上",3,"未过关后重做本关，全对通过");
   const byId = Object.fromEntries(list.map(m => [m.id, m]));
   const own = (obj,id) => Object.prototype.hasOwnProperty.call(obj,id);
@@ -82,7 +82,7 @@ const Medals = (() => {
     m.skipRound[g] = done > 0;
   }
   const count = (m,metric) => metric === "fixed" ? m.fixed.length : m[metric];
-  function record(m,date,{g,ok,result,wrong,review}) {
+  function record(m,date,{g,ok,result,wrong,review,mastered}) {
     const added = [];
     function grant(id) {
       if (own(m.earned,id)) return;
@@ -92,7 +92,7 @@ const Medals = (() => {
     if (date > m.last) { m.days++; m.last = date; }
     if (review) {
       const n = (review.lv ? DATA[0].n : 0) + review.idx;
-      if (m.fixed.length < 100 && !m.fixed.includes(n)) m.fixed.push(n);
+      if (mastered && m.fixed.length < 100 && !m.fixed.includes(n)) m.fixed.push(n);
     } else {
       m.streak = ok ? m.streak+1 : 0;
       if (wrong >= 2) { m.retry[g] = true; m.clean = 0; }
@@ -119,7 +119,7 @@ const Medals = (() => {
     streak: n => `再连续答对 ${n} 题`,
     clean: n => `接下来 ${n} 关都要一次通过`,
     days: n => `再练习 ${n} 天`,
-    fixed: n => `再独立订正 ${n} 道不同的错题`
+    fixed: n => `再掌握 ${n} 道不同的错题`
   };
 
   function nextMedal({medals: m, lv}, selected) {
