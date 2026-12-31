@@ -338,6 +338,11 @@ const SFX = (function(){
       later(function(){ bell(988, 0.13); }, 130);
       later(function(){ bell(1318, 0.10); }, 240);
     },
+    medal(){
+      if(!ready()) return;
+      hit("white", 0);
+      later(function(){ bell(1568, 0.18); bell(2352, 0.055); }, 80);
+    },
     done(){                                // 本次做完：G-B-D 大三和弦琶音
       [784, 988, 1174].forEach(function(f, i){
         later(function(){ bell(f, 0.15 - i * 0.02); }, i * 110);

@@ -3,7 +3,7 @@
 
    结构：
      · 级位（Shds1→3，900 题）、段位（Shds4→5，600 题）两个入口
-     · 每关 10 题，允许错 1 题；每题只限第一步
+     · 每关 10 题，允许错 1 题；每题整题限时
      · 轮次：第 1 轮 100 题（10 关），第 2 轮 200 题（20 关）……每轮从第 1 关重来
      · 孩子档案：每个孩子级位/段位进度、今日统计、活跃地图、错题集各存各的
    ============================================================ */
@@ -26,7 +26,7 @@ function blankDay() { return { d: "", n: 0, sec: 0, fo: 0, fa: 0, bonus: 0 }; } 
 function blankStat() { return { guans: 0, runs: 0, timeout: 0, skip: 0, wrong: 0, ok: 0 }; }
 let SEQ = 1;
 function newProfile(name) {
-  return { id: SEQ++, name: name || "孩子 1", lv: [blankLv(), blankLv()], today: blankDay(), hist: {}, wrong: [], stat: blankStat() };
+  return { id: SEQ++, name: name || "孩子 1", lv: [blankLv(), blankLv()], today: blankDay(), hist: {}, wrong: [], stat: blankStat(), medals: Medals.blank() };
 }
 function createProfile(name) {
   const p = newProfile(name);
@@ -148,6 +148,7 @@ function normalize(o) {
       p.hist = (pr.hist && typeof pr.hist === "object") ? pr.hist : {};
       p.wrong = Array.isArray(pr.wrong) ? pr.wrong.slice(0, 100) : [];
       p.stat = Object.assign(blankStat(), pr.stat || {});
+      p.medals = Medals.valid(pr.medals) ? pr.medals : null;
       return p;
     })
   };
@@ -157,7 +158,10 @@ function normalize(o) {
   return out;
 }
 function repairAll(o) {
-  o.profiles.forEach(p => { [0, 1].forEach(gi => repairLv(p.lv[gi], gi, p.stat)); });
+  o.profiles.forEach(p => {
+    [0, 1].forEach(gi => repairLv(p.lv[gi], gi, p.stat));
+    if (!p.medals) p.medals = Medals.migrate(p);
+  });
   return o;
 }
 const copyState = value => JSON.parse(JSON.stringify(value));
@@ -182,6 +186,11 @@ function readStoredState() {
 function mergeProfile(base, next, shared) {
   const result = { ...shared, lv: shared.lv.slice() };
   if (base.name !== next.name) result.name = next.name;
+  // 连对与重试依赖答题顺序，两个页面同时答题时不能把两条序列拼在一起。
+  if (next.medals && !sameState(base.medals, next.medals)) {
+    if (!sameState(base.medals, shared.medals)) throw new Error("medal progress conflict");
+    result.medals = next.medals;
+  }
   const progress = ({ left, ...value }) => value;
   next.lv.forEach((slot, i) => {
     const previous = base.lv[i], current = shared.lv[i];
@@ -287,6 +296,7 @@ function load() {
 }
 let S = load();
 let saveBase = copyState(S), saveWarned = false, persistAsked = false, saveBlocked = false;
+let savePending = false;
 function warnSave() {
   if (saveWarned) return;
   saveWarned = true;
@@ -322,7 +332,8 @@ function save(replaceId) {
       localStorage.setItem(KEY, JSON.stringify(merged));
     }
     saveBase = next;
-  } catch (e) { warnSave(); return; }
+    savePending = false;
+  } catch (e) { savePending = true; warnSave(); return; }
   if (!persistAsked && navigator.storage?.persist) {
     persistAsked = true;
     navigator.storage.persist().catch(() => {});
@@ -360,8 +371,7 @@ const guanShown = (L, gi) => {
   return clearedOf(L, g) ? Math.ceil(DATA[g].p.length / N_TI) : guanNo(L);
 };
 
-function todayStr() {
-  const d = new Date();
+function todayStr(d = new Date()) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 function ensureToday(date = todayStr()) {
@@ -409,10 +419,12 @@ function renderLevels() {
     b.innerHTML = (lv.icon === "flower" ? flowerSVG() : leafSVG()) +
       `<b>${lv.nm}</b><span class="lv-check" aria-hidden="true">✓</span>`;
     b.onclick = () => {
+      $("levelDetails").open = false;
+      $("levelDetails").querySelector("summary").focus({ preventScroll: true });
       if (S.sel === i) return;
       S.sel = i;
       save(); renderHome();
-      box.children[i]?.focus?.({ preventScroll: true });
+
     };
     box.appendChild(b);
   });
@@ -478,12 +490,26 @@ function renderWho() {
   panel.appendChild(add);
 }
 
+// 周一为起点，打卡与活跃地图共用闯关题量。按本地日历换日。
+function renderWeek(p, now = new Date()) {
+  const today = todayStr(now), offset = (now.getDay() + 6) % 7;
+  $("weekDays").innerHTML = Array.from("一二三四五六日", (label, i) => {
+    const day = shiftDay(today, i-offset);
+    const n = i > offset ? 0 : (p.hist[day]?.n || (p.today.d === day && p.today.n) || 0);
+    const state = i > offset ? "未到" : n ? n + " 题" : "未练习";
+    return '<span class="' + (i === offset ? "week-current " : "") + (n ? "lit" : "") +
+      '" aria-label="周' + label + ' ' + state + '" title="' + day + ' · ' + state +
+      '">' + label + '<i aria-hidden="true"></i></span>';
+  }).join("");
+}
 function renderToday() {
   const p = prof();
   ensureToday();
+  renderWeek(p);
   const fo = p.today.fo, fa = p.today.fa;
-  $("tdN").textContent = p.today.n;
-  $("tdMin").textContent = Math.round(p.today.sec / 60);
+  $("tdBreakdown").textContent = fo + " 对 · " + fa + " 错";
+  $("homeCount").textContent = $("tdN").textContent = p.today.n;
+  $("homeMinutes").textContent = $("tdMin").textContent = Math.round(p.today.sec / 60);
   $("tdFirst").textContent = (fo + fa) ? Math.round(100 * fo / (fo + fa)) + "%" : "—";
   $("modeSeg").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === S.mode));
   $("rowMin").classList.toggle("hide", S.mode !== "time");
@@ -535,7 +561,7 @@ function renderCal12() {
   $("mapSeg").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === mapView));
 }
 function renderCal() {
-  if (mapView === "12w") { renderCal12(); return; }
+  if (mapView === "12w") { renderCal12(); renderStreak(); return; }
   $("cal").classList.remove("rolling");
   $("streakRow").classList.remove("hide");
   $("calHead").classList.remove("hide");
@@ -565,15 +591,7 @@ function renderCal() {
     cell.innerHTML = `<span>${day}</span>` + (n ? `<em>${n}</em>` : "");
     cal.appendChild(cell);
   }
-  // 连续天数：今天还没做时从昨天往前数，别让早上一打开就显示「连续 0 天」
-  let streak = 0;
-  const d0 = new Date();
-  const dkey = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  const nOf = d => (p.hist[dkey(d)] && p.hist[dkey(d)].n) || 0;
-  const todayZero = nOf(d0) === 0;
-  if (todayZero) d0.setDate(d0.getDate() - 1);
-  while (nOf(d0) > 0) { streak++; d0.setDate(d0.getDate() - 1); }
-  $("streak").textContent = "连续 " + streak + " 天" + (todayZero && streak ? "（今天还没做）" : "");
+  renderStreak();
   let sum = 0, activeDays = 0;
   for (let day = 1; day <= days_in_month(y, m); day++) {
     const key = y + "-" + String(m + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
@@ -583,28 +601,52 @@ function renderCal() {
   $("calSum").textContent = sum + " 题 · " + activeDays + " 天有做题";
   $("mapSeg").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === mapView));
 }
-
-function renderWrong() {
+function renderStreak() {
   const p = prof();
-  $("wrongN").textContent = p.wrong.length;
-  $("wrongMore").textContent = p.wrong.length > 8 ? "（共 " + p.wrong.length + " 条，显示最近 8 条）" : "";
+  // 连续天数：今天还没做时从昨天往前数，别让早上一打开就显示「连续 0 天」
+  let streak = 0;
+  const d0 = new Date();
+  const dkey = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const nOf = d => (p.hist[dkey(d)] && p.hist[dkey(d)].n) || 0;
+  const todayZero = nOf(d0) === 0;
+  if (todayZero) d0.setDate(d0.getDate() - 1);
+  while (nOf(d0) > 0) { streak++; d0.setDate(d0.getDate() - 1); }
+  $("streak").textContent = "连续 " + streak + " 天" + (todayZero && streak ? "（今天还没做）" : "");
+  $("habit").textContent = streak ? "连续练习 " + streak + " 天" : "每关 10 题 · 加油！";
+}
+
+function renderWrong(all = false) {
+  const p = prof(), n = p.wrong.length;
+  $("homeWrong").textContent = $("wrongN").textContent = n;
+  $("wrongDetails").classList.toggle("hide", !n);
+  $("wrongEmpty").classList.toggle("hide", !!n);
+  const more = $("wrongMore");
+  more.classList.toggle("hide", n <= 8);
+  more.setAttribute("aria-expanded", String(all));
+  more.textContent = all ? "只看最近 8 道" : "查看全部 " + n + " 道";
   const box = $("wrongList");
-  if (!p.wrong.length) {
-    box.innerHTML = '<div class="emptyLine">还没有错题</div>';
-    return;
-  }
-  box.innerHTML = "";
-  p.wrong.slice(0, 8).forEach(it => {
+  box.replaceChildren();
+  (all ? p.wrong : p.wrong.slice(0, 8)).forEach(it => {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "wrow";
     const lv = LEVELS[it.lv] ? LEVELS[it.lv].nm : "";
-    row.innerHTML = `<span class="wn">${lv} · 第${it.round}轮 第${it.guan}关</span>` +
-      `<span class="wr">第 ${it.ti} 题 · ${it.reason}</span><span class="wrong-date">${it.d || ""}</span>`;
+    for (const [cls,text] of [
+      ["wn", `${lv} · 第${it.round}轮 第${it.guan}关`],
+      ["wr", `第 ${it.ti} 题 · ${it.reason}`],
+      ["wrong-date", it.d || ""]
+    ]) {
+      const part = document.createElement("span");
+      part.className = cls;
+      part.textContent = text;
+      row.appendChild(part);
+    }
     row.onclick = () => practiceWrong(it);
     box.appendChild(row);
   });
 }
+
+$("wrongMore").onclick = () => renderWrong($("wrongMore").getAttribute("aria-expanded") !== "true");
 
 // 只标已完成和当前题。存档没有逐题的对错顺序，成绩单独显示。
 function renderProgress(id, done, current = false) {
@@ -616,6 +658,47 @@ function renderProgress(id, done, current = false) {
     dots.appendChild(d);
   }
 }
+
+// 导航只切换已有内容，不启动做题、不修改存档。
+function selectTab(tab) {
+  const target = $("tab-" + tab);
+  if (!target) return;
+  if (tab !== "records") $("recordRestoreStatus").textContent = "";
+  if (tab !== "settings") {
+    stopScan();
+    $("whoPanel").classList.add("hide");
+    $("whoBtn").setAttribute("aria-expanded", "false");
+  }
+  $("levelDetails").open = false;
+  $("limitDetails").open = false;
+  document.querySelectorAll("#home > .page").forEach(p => p.classList.toggle("hide", p !== target));
+  document.querySelectorAll("#mainNav button").forEach(button => {
+    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  $("home").dataset.tab = tab;
+  if (tab === "medals") renderMedalWall();
+  if (tab === "wrong") $("wrongDetails").open = true;
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("#mainNav button, [data-go]").forEach(button => {
+  button.onclick = () => {
+    if (button.id === "homeWeek") $("recordDetails").open = true;
+    selectTab(button.dataset.tab || button.dataset.go);
+  };
+});
+function closeLevelPicker() {
+  if ($("levelDetails").open) {
+    $("levelDetails").open = false;
+    $("levelDetails").querySelector("summary").focus({ preventScroll: true });
+  }
+}
+document.addEventListener("click", event => {
+  if (!$("levelDetails").contains(event.target)) $("levelDetails").open = false;
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeLevelPicker();
+});
 
 function renderHome() {
   ensureToday();
@@ -633,6 +716,10 @@ function renderHome() {
   renderProgress("dots", dDone);
 
   const target = targetOf(L.round);
+  $("roundName").textContent = lv.nm + " · 第 " + L.round + " 轮";
+  $("roundMeter").max = target;
+  $("roundMeter").value = L.done;
+  $("roundRatio").textContent = Math.floor(100 * L.done / target) + "%";
   $("roundLine").textContent = "本轮 " + L.done + " / " + target + " 题" +
     (L.done >= target ? " · 已完成" : "");
 
@@ -667,6 +754,8 @@ function renderHome() {
   $("autoBtn").textContent = S.auto ? "开" : "关";
 
   renderToday();
+  renderMedalLink();
+  renderBackupStatus();
   renderCal();
   renderWrong();
 }
@@ -682,20 +771,35 @@ let wrongReview = null;   // 错题集重做独立于闯关后的跟走练习
 let mapView = "month";
 let tiStart = 0, dayTimer = null;
 
+function coachMood(mood) {
+  $("coach").dataset.mood = mood;
+}
+function showQuestionHeading(position, round) {
+  $("playPosition").textContent = position;
+  $("playRound").textContent = round;
+  $("goal").textContent = cur.t || "黑先";
+  coachMood("think");
+}
 function fb(text, tone) {
+  if (tone === "no") coachMood("encourage");
+  else if (tone === "ok" && answered) coachMood("cheer");
+  else if (!answered) coachMood("think");
   const el = $("fb");
   el.className = "fb" + (tone ? " " + tone : "");
   el.textContent = text;
 }
 function setMask(title, sub, b1, fn1) {
+  showMedalWin("maskMedals");
   $("maskTitle").textContent = title;
   $("maskSub").textContent = sub;
   $("maskBtn").textContent = b1;
   $("maskBtn").onclick = fn1;
   $("mask").classList.remove("hide");
+  $("play").classList.add("showing-result");
 }
 function hideMask() {
   $("mask").classList.add("hide");
+  $("play").classList.remove("showing-result", "daily-rest");
   var acts = $("maskActs"); if (acts) acts.innerHTML = "";
 }
 
@@ -768,6 +872,14 @@ function dayLeftSec() {
 function isTimeUp() { return S.mode === "time" && dayLeftSec() <= 0; }
 // 进入做题页时，把基准对齐到档案里已存的 today.sec
 function dayBind() { ensureToday(); dayBaseMs = prof().today.sec * 1000; dayRunAt = 0; dayDate = todayStr(); }
+function recordDayTime() {
+  const date = syncDayClock();
+  const p = prof(), spent = Math.round(daySpentMs() / 1000);
+  if (spent <= p.today.sec) return false;
+  p.today.sec = spent;
+  p.hist[date].sec = spent;
+  return true;
+}
 function startDayTimer() {
   if (dayTimer) { clearInterval(dayTimer); dayTimer = null; }
   dayPause();                              // 上一段先折进 base，再从这儿接着走
@@ -775,13 +887,7 @@ function startDayTimer() {
   $("dayline").classList.toggle("hide", !timed);
   if (!dayRunAt) dayRunAt = Date.now();
   const tick = () => {
-    const date = syncDayClock();
-    const p = prof(), spent = Math.round(daySpentMs() / 1000);
-    if (spent > p.today.sec) {              // 每秒把时长写进档案，顺手刷新地图用的 hist
-      p.today.sec = spent;
-      p.hist[date].sec = spent;
-      if (!(spent % 10)) save();
-    }
+    if (recordDayTime() && !(prof().today.sec % 10)) save();
     if (!timed) return;
     const left = dayLeftSec();
     const total = dayQuotaSec();
@@ -893,9 +999,19 @@ function draw(from) {
   ox = PAD; oy = PAD;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   $("boardFrame").style.setProperty("--board-ratio", W / H);
-  let g = `<defs><linearGradient id="boardWood" x2=".93" y2="1">
-             <stop stop-color="#edca8b"/><stop offset="1" stop-color="#dfb173"/>
-           </linearGradient></defs><rect width="${W}" height="${H}" fill="url(#boardWood)" rx="6"/>`;
+  let g = `<defs>
+           <radialGradient id="blackStone" cx=".34" cy=".21" r=".85">
+             <stop stop-color="#686870"/><stop offset=".55" stop-color="#252329"/><stop offset="1" stop-color="#090913"/>
+           </radialGradient>
+           <radialGradient id="whiteStone" cx=".33" cy=".2" r=".85">
+             <stop stop-color="#fff"/><stop offset=".72" stop-color="#faf7f0"/><stop offset="1" stop-color="#c9c2af"/>
+           </radialGradient>
+           <pattern id="grain" width="13" height="100" patternUnits="userSpaceOnUse">
+             <path d="M2 0V100M6 0Q7 50 6 100M11 0V100" stroke="#be7626" stroke-opacity=".12" fill="none"/>
+           </pattern>
+           <linearGradient id="boardWood" x2=".93" y2="1">
+             <stop stop-color="#ffdb9b"/><stop offset="1" stop-color="#f6bf6a"/>
+           </linearGradient></defs><rect width="${W}" height="${H}" fill="url(#boardWood)"/><rect width="${W}" height="${H}" fill="url(#grain)"/>`;
   for (let i = 0; i < w; i++)
     g += `<line x1="${PAD + i * cell}" y1="${PAD}" x2="${PAD + i * cell}" y2="${PAD + (h - 1) * cell}" stroke="#7a5a2a" stroke-width="1"/>`;
   for (let j = 0; j < h; j++)
@@ -908,9 +1024,8 @@ function draw(from) {
     const v = board[r][c];
     if (!v) continue;
     const x = PAD + (c - c0) * cell, y = PAD + (r - r0) * cell, rad = cell * 0.46;
-    g += v === 1
-      ? `<circle cx="${x}" cy="${y}" r="${rad}" fill="#1a1a1a"/>`
-      : `<circle cx="${x}" cy="${y}" r="${rad}" fill="#fbfbfb" stroke="#333" stroke-width="1"/>`;
+    g += `<circle cx="${x}" cy="${y + cell * .07}" r="${rad}" fill="#6a421d" opacity=".35"/>
+          <circle cx="${x}" cy="${y}" r="${rad}" fill="url(#${v === 1 ? "blackStone" : "whiteStone"})"/>`;
   }
   wrongMarks.forEach(([r, c]) => {
     if (r < r0 || r > r1 || c < c0 || c > c1) return;
@@ -1019,6 +1134,8 @@ function onTap(e) {
 function tiSolved() {
   answered = true;
   stopCd();
+  $("clock").className = "done";
+  $("clock").textContent = "已答对";
   $("skipBtn").classList.add("hide");
   const date = syncDayClock();
   const p = prof(), L = slotState();
@@ -1033,6 +1150,7 @@ function tiSolved() {
   L.moves = [];                            // 这题结束了，别把已走的手带给下一题
   const okN = correctOf(L);
   if (L.guanDone >= N_TI) pendingResult = settleGuan(L, S.sel, p.stat);   // 第 10 题：当场结算并存档
+  awardMedals(p, date, { g:S.sel, ok:true, result:pendingResult, wrong:pendingResult?.wrong ?? L.wrong });
   save();
   SFX.ok();
   draw();
@@ -1074,6 +1192,7 @@ function tiFailed(reason, r, c) {
   const wrongN = L.wrong, okN = correctOf(L), restN = N_TI - L.guanDone;
   const guanEnd = L.guanDone >= N_TI;
   if (guanEnd) pendingResult = settleGuan(L, S.sel, p.stat);   // 第 10 题：当场结算并存档
+  awardMedals(p, date, { g:S.sel, ok:false, result:pendingResult, wrong:wrongN });
   save();
   $("pwrong").textContent = wrongN;
   $("pcount").textContent = okN;
@@ -1116,11 +1235,11 @@ function showGuanResult(r) {
   $("restartGuan").classList.add("hide");
   $("pcount").textContent = r.correct;
   $("pwrong").textContent = r.wrong;
-  if (r.kind === "fail") { showGuanFailed(r); return; }
-  SFX.done();
+  if (r.kind === "fail") { coachMood("encourage"); showGuanFailed(r); return; }
+  if (!newMedals.length) SFX.done();
   if (r.kind === "pass") {
     fb("第 " + r.no + " 关通过 · 对 " + r.correct + " 题 错 " + r.wrong + " 题", "ok");
-    setMask("恭喜您过了上关", "对 " + r.correct + " 题 · 错 " + r.wrong + " 题。准备好了吗？",
+    setMask("第 " + r.no + " 关通过！", "对 " + r.correct + " 题 · 错 " + r.wrong + " 题。准备好了吗？",
             "开始第 " + (r.no + 1) + " 关", nextAfterMask);
   } else if (r.kind === "round") {
     setMask("第 " + r.doneRound + " 轮完成", "对 " + r.correct + " 题 · 错 " + r.wrong + " 题。下一轮 " +
@@ -1130,6 +1249,7 @@ function showGuanResult(r) {
     setMask("全部通过！", LEVELS[S.sel].nm + "的 " + totalGuan(S.sel) + " 关全部走完了。回首页点「重刷」可以从第 1 轮再来。",
             "回首页", () => { hideMask(); goHome(); });
   }
+  coachMood("star");
 }
 function showGuanFailed(r) {
   $("fb").classList.add("hide");
@@ -1176,7 +1296,8 @@ function enterTi() {
   $("playScore").classList.remove("hide");
   $("playDots").classList.remove("hide");
   renderProgress("playDots", L.guanDone, true);
-  $("goal").textContent = cur.t || "黑先";
+  showQuestionHeading("第 " + guanNo(L) + " 关 · 第 " + tiNo(L) + " 题",
+                      LEVELS[S.sel].nm + " · 第 " + L.round + " 轮");
   $("pno").textContent = cur.no || "—";
   $("pbest").textContent = L.bestRound || 0;
   $("pcount").textContent = correctOf(L);
@@ -1185,7 +1306,7 @@ function enterTi() {
   $("skipBtn").disabled = true;
   setTimeout(() => { if (!answered && !practice) $("skipBtn").disabled = false; }, 700);
   syncRestart();
-  fb(L.wrong === 0 ? "请在棋盘交叉点落子。这题限时 " + S.limit + " 秒，走对了也继续计时。"
+  fb(L.wrong === 0 ? (firstMove ? "接着上次的棋形，继续走完。" : "请在棋盘交叉点落子")
      : (L.wrong === 1 ? "本关已错 1 题，再错 1 题，本关不通过。"
         : "本关不能通过，可做完剩余题目或重新开始。"), "");
   draw();
@@ -1386,6 +1507,8 @@ function showNext(text, fn) {
 /* ---------- 每日时间到 ---------- */
 function showTimeUp() {
   stopCd(); stopDayTimer();
+  coachMood("think");
+  $("play").classList.add("daily-rest");
   setMask("今天的时间到了", "今天已做 " + Math.round(prof().today.sec / 60) + " 分钟。可以休息，也可以再来 5 分钟。",
           "再来 5 分钟", () => {
             ensureToday();
@@ -1430,7 +1553,9 @@ function finishWrongReview() {
   const p = S.profiles.find(profile => profile.id === profileId);
   if (p && p.wrong.includes(item)) {
     p.wrong = p.wrong.filter(w => w !== item);
+    awardMedals(p, todayStr(), { review:item });
     save();
+    showMedalWin("medalToast");
   }
   $("reviewRetry").classList.add("hide");
   fb("已掌握，已移出错题集！", "ok");
@@ -1458,7 +1583,7 @@ function practiceWrong(it) {
   $("phead").textContent = "错题练习 · " + LEVELS[it.lv].nm + "第 " + (cur.no || "?") + " 号";
   $("playScore").classList.add("hide");
   $("playDots").classList.add("hide");
-  $("goal").textContent = cur.t || "黑先";
+  showQuestionHeading("错题练习", LEVELS[it.lv].nm + " · 第 " + (cur.no || "?") + " 号");
   $("pno").textContent = cur.no || "—";
   $("pbest").textContent = prof().lv[it.lv].bestRound || 0;
   $("pcount").textContent = 0;
@@ -1479,6 +1604,7 @@ function practiceWrong(it) {
 function startRun() {
   const L = slotState();
   const best = L.bestRound, plays = L.plays;
+  if (L.active) Medals.resetPosition(prof().medals, S.sel, 0);
   prof().lv[S.sel] = blankLv();
   prof().lv[S.sel].active = true;
   prof().lv[S.sel].bestRound = best;
@@ -1487,6 +1613,7 @@ function startRun() {
   save();
 }
 function enterPlay() {
+  $("medalToast").replaceChildren();
   SFX.unlock();
   $("home").classList.add("hide");
   $("play").classList.remove("hide");
@@ -1498,18 +1625,20 @@ function enterPlay() {
   if (isTimeUp()) { showTimeUp(); return; }  // 时间到不能被回首页/结算弹窗绕过
   enterTi();
 }
-// 本题第一手还没走时离开（回首页 / 切后台 / 被系统杀掉），把剩余秒数记下来，回来接着倒数，
+// 本题还没做完时离开（回首页 / 切后台 / 被系统杀掉），把剩余秒数记下来，回来接着倒数，
 // 不然「返回 → 继续」就能把倒计时刷回满格。
 function stashLeft() {
   if (!cdTimer || answered || practice || expireTiTime()) return;
   const L = slotState();
   L.left = Math.max(1, cdEnd - Date.now());
-  save();
 }
 function goHome() {
+  if ($("play").classList.contains("hide")) return;
   stashLeft();
   clearTimeout(autoTimer); autoTimer = null;
   stopCd(); stopDayTimer();
+  recordDayTime();
+  save();
   SFX.cancel();
   practice = false;
   hideMask();
@@ -1518,7 +1647,9 @@ function goHome() {
   $("dayline").classList.add("hide");
   $("play").classList.add("hide");
   $("home").classList.remove("hide");
+  selectTab("challenge");
   renderHome();
+  if (newMedals.length) showMedalWin("medalToast");
 }
 
 $("resume").onclick = () => {
@@ -1527,7 +1658,7 @@ $("resume").onclick = () => {
 };
 $("newRun").onclick = () => {
   const L = slotState();
-  if (L.active && !confirm("从第 1 轮第 1 关重新开始？\n\n本难度全部进度会清空；最佳轮次保留。")) return;
+  if (L.active && !confirm("从第 1 轮第 1 关重新开始？\n\n本难度全部进度会清空；最佳轮次和已获勋章保留。")) return;
   startRun();
   enterPlay();
 };
@@ -1548,6 +1679,7 @@ $("skipBtn").onclick = () => {
 $("restartGuan").onclick = () => {
   const L = slotState();
   if (!confirm("重新开始第 " + guanNo(L) + " 关？\n\n本关做过的题会清零，从第 1 题重来；今天的做题数和错题集都保留。")) return;
+  prof().medals.partial[S.sel] = false;
   L.done = Math.max(0, L.done - L.guanDone);
   L.guanDone = 0;
   L.wrong = 0;
@@ -1569,6 +1701,8 @@ $("limitSeg").onclick = e => {
   const b = e.target.closest("button[data-s]");
   if (!b) return;
   S.limit = +b.dataset.s;
+  $("limitDetails").open = false;
+  $("limitDetails").querySelector("summary").focus({ preventScroll: true });
   save(); renderHome();
 };
 $("modeSeg").onclick = e => {
@@ -1624,8 +1758,9 @@ $("mSetTi").oninput = syncManual;
 $("mSetApply").onclick = () => {
   const m = syncManual();
   if (!m) return;
-  if (!confirm("把" + LEVELS[m.lv].nm + "设成第 " + m.round + " 轮、从第 " + m.guan + " 关第 " + m.ti + " 题开始？\n\n会覆盖这个难度原来的进度。")) return;
+  if (!confirm("把" + LEVELS[m.lv].nm + "设成第 " + m.round + " 轮、从第 " + m.guan + " 关第 " + m.ti + " 题开始？\n\n会覆盖这个难度原来的进度，并中断连对和连续一次过关记录。已获勋章保留。")) return;
   const L = prof().lv[m.lv];
+  Medals.resetPosition(prof().medals, m.lv, m.done);
   L.round = m.round;
   L.done = m.done;
   L.guanDone = m.ti - 1;
@@ -1677,18 +1812,17 @@ function unpackMap(m) {
   for (const [offset, n] of extra) out[shiftDay(end, -offset)] = n;
   return out;
 }
-function packPortable(withWrong, withMap) {
-  const p = prof();
+function packPortable(withWrong, withMap, p = prof(), wrongLimit = 60) {
   const date = todayStr();
   const t = p.today?.d === date ? p.today : blankDay();
   const o = {
     v: 6, nm: p.name, at: Date.now(),
     lv: p.lv.map(L => [L.round, L.done, L.guanDone, L.wrong, L.active ? 1 : 0, L.plays, L.bestRound]),
     t: [date, t.n, t.sec, t.fo, t.fa],
-    s: p.stat
+    s: p.stat, a: Medals.pack(p.medals)
   };
   if (withMap) { const m = packMap(p, date); if (m) o.m = m; }
-  if (withWrong) o.w = p.wrong.slice(0, 60).map(w => [w.lv, w.idx, RCODE[w.reason] || 1, dayOffset(w.d, date), w.round || 1]);
+  if (withWrong) o.w = p.wrong.slice(0, wrongLimit).map(w => [w.lv, w.idx, RCODE[w.reason] || 1, dayOffset(w.d, date), w.round || 1]);
   return JSON.stringify(o);
 }
 function cleanName(s) {
@@ -1701,6 +1835,7 @@ function validatePortable(o) {
   const valid = (ok, field) => { if (!ok) throw new Error(field + "记录不完整或格式不正确"); };
   valid(Array.isArray(o.lv) && o.lv.length === 2 && o.lv.every(a =>
     Array.isArray(a) && a.length >= 7 && a.slice(0, 7).every(backupInt)), "闯关");
+  if (o.a !== undefined) valid(Medals.unpack(o.a), "勋章");
   if (o.t !== undefined) valid(Array.isArray(o.t) && o.t.length >= 5 && validBackupDate(o.t[0]) && o.t.slice(1, 5).every(backupInt), "今日");
   if (o.s !== undefined) valid(o.s && typeof o.s === "object" && !Array.isArray(o.s) &&
     Object.keys(blankStat()).every(k => o.s[k] === undefined || backupInt(o.s[k])), "战绩");
@@ -1718,7 +1853,12 @@ function validatePortable(o) {
 function applyPortable(o, p) {
   validatePortable(o);
   p = p || prof();
-  p.name = cleanName(o.nm || p.name) || p.name;
+  const incomingName = cleanName(o.nm || p.name) || p.name;
+  // 不同孩子之间覆盖导入时，可选内容缺省也不能沿用原档案的错题或练习记录。
+  if (incomingName !== p.name) {
+    p.wrong = []; p.hist = {}; p.today = blankDay(); p.stat = blankStat();
+  }
+  p.name = incomingName;
   if (Array.isArray(o.lv)) {
     p.lv = [0, 1].map(i => {
       const a = o.lv[i] || [];
@@ -1732,6 +1872,11 @@ function applyPortable(o, p) {
     p.stat = blankStat();
     for (const k of Object.keys(p.stat)) if (o.s[k] !== undefined) p.stat[k] = o.s[k];
   }
+  // 从旧码补发时只使用码中带来的历史，不把目标设备的另一个孩子算进来。
+  p.medals = o.a ? Medals.unpack(o.a) : Medals.migrate({
+    lv:p.lv, stat:o.s || blankStat(), today:o.t ? {d:o.t[0],n:o.t[1]} : blankDay(),
+    hist:Object.fromEntries(Object.entries(unpackMap(o.m)).map(([d,n]) => [d,{n}]))
+  });
   if (o.m) {
     const m = unpackMap(o.m);
     Object.keys(m).forEach(d => {
@@ -1755,10 +1900,10 @@ const toB64url = bytes => {
   // 进度码要放进 URL / 二维码，统一使用 base64url（不含 + / =）
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-async function encodeCode(str) {
+async function encodeCode(str, forcePlain = false) {
   const bytes = new TextEncoder().encode(str);
   const plain = "GS6P:" + toB64url(bytes);
-  if (plain.length <= PLAIN_MAX || typeof CompressionStream === "undefined") return plain;
+  if (forcePlain || plain.length <= PLAIN_MAX || typeof CompressionStream === "undefined") return plain;
   try {
     const cs = new CompressionStream("gzip");
     const b = await new Response(new Blob([bytes]).stream().pipeThrough(cs)).blob();
@@ -1786,14 +1931,23 @@ async function decodeCode(code) {
   }
   return new TextDecoder().decode(bytes);
 }
+function settingsCode() {
+  const wrong = $("withWrong").checked, map = $("withMap").checked;
+  return encodeCode(packPortable(wrong,map), !wrong && !map);
+}
+function progressQr(code) {
+  // 进度码仅含 ASCII。超过 M 级单码容量时保留全部记录，改用 L 级。
+  const qr = qrcode(0, code.length > 2331 ? "L" : "M");
+  qr.addData(code);
+  qr.make();
+  return qr;
+}
 function showQr(code) {
   const box = $("qrBox"), tip = $("qrHint");
   if (!box) return "no-box";
   if (typeof qrcode !== "function") { box.classList.add("hide"); tip.classList.add("hide"); return "no-lib"; }
   try {
-    const qr = qrcode(0, "M");
-    qr.addData(code);
-    qr.make();
+    const qr = progressQr(code);
     box.innerHTML = qr.createSvgTag(4, 2);
     box.classList.remove("hide");
     tip.classList.remove("hide");
@@ -1817,13 +1971,14 @@ const hasProgress = p => p.lv.some(L => L.done > 0 || L.plays > 0) || p.wrong.le
   Object.keys(p.hist).some(d => p.hist[d] && (p.hist[d].n > 0 || p.hist[d].sec > 0)) ||
   (p.today && (p.today.n > 0 || p.today.sec > 0)) ||
   (p.stat && Object.keys(p.stat).some(k => p.stat[k] > 0));
-async function importCode(code) {
+async function importCode(code, fromRecords = false) {
+  const hint = $(fromRecords ? "recordRestoreStatus" : "codeHint");
   try {
     const text = await decodeCode(code);
     const o = JSON.parse(text);
     const from = cleanName(o.nm) || "孩子";
     validatePortable(o);
-    if ($("asNew") && $("asNew").checked) {
+    if (!fromRecords && $("asNew").checked) {
       // 导入为新档案：另起一个孩子，本机已有的档案一个都不动
       if (!confirm("把进度码里「" + from + "」的进度导入为一个新档案？\n\n本机已有的档案都不会被改动。")) return;
       const p = createProfile(from);
@@ -1831,7 +1986,7 @@ async function importCode(code) {
       S.profiles.push(p);
       S.cur = S.profiles.length - 1;
       save(); renderHome();
-      $("codeHint").textContent = "已新建档案：" + p.name + "（现在是当前孩子）";
+      hint.textContent = "已新建档案：" + p.name + "（现在是当前孩子）";
       return;
     }
     const cur = prof();
@@ -1839,18 +1994,26 @@ async function importCode(code) {
     const warn = (from !== cur.name && hasProgress(cur))
       ? "\n\n注意：进度码是「" + from + "」的，当前档案是「" + cur.name + "」，它已有的进度会被盖掉。不想覆盖的话，取消后勾选「导入为新档案」。"
       : "";
-    if (!confirm("导入进度码？\n\n会覆盖本机当前档案「" + cur.name + "」的进度（名字、今日、错题、地图）。" + warn)) return;
+    const question = fromRecords
+      ? "恢复「" + from + "」的进度？\n\n将覆盖当前档案「" + cur.name + "」的闯关进度、勋章和错题。其他孩子的档案不受影响。"
+      : "导入进度码？\n\n会覆盖本机当前档案「" + cur.name + "」的进度（名字、今日、勋章、错题、地图）。" + warn;
+    const legacyNote = o.a ? "" : "\n\n旧版进度码没有勋章记录。恢复后只能根据码内的过关记录和练习天数重新补发。";
+    if (!confirm(question + legacyNote)) {
+      if (fromRecords) hint.textContent = "已取消恢复，原进度已保留。";
+      return;
+    }
     const staged = JSON.parse(JSON.stringify(cur));
     applyPortable(o, staged);
     S.profiles[S.cur] = staged;
     save(staged.id); renderHome();
-    $("codeHint").textContent = "已导入：" + prof().name + " 的进度";
+    hint.textContent = savePending || saveBlocked ? "未能保存恢复的进度，请检查本机存储。"
+      : fromRecords ? "已恢复「" + prof().name + "」的进度。" : "已导入：" + prof().name + " 的进度";
   } catch (e) {
-    $("codeHint").textContent = "进度码无效：" + ((e && e.message) || e);
+    hint.textContent = "进度码无效：" + ((e && e.message) || e);
   }
 }
 $("mkCode").onclick = async () => {
-  const code = await encodeCode(packPortable($("withWrong").checked, $("withMap").checked));
+  const code = await settingsCode();
   $("codeBox").value = code;
   const r = showQr(code);
   $("codeHint").textContent = r === "ok"
@@ -1858,7 +2021,7 @@ $("mkCode").onclick = async () => {
     : "二维码生成失败（" + r + "），可以复制下面的文本码";
 };
 $("copyCode").onclick = async () => {
-  const t = await encodeCode(packPortable($("withWrong").checked, $("withMap").checked));
+  const t = await settingsCode();
   $("codeBox").value = t;
   $("qrBox").classList.add("hide");
   $("qrHint").classList.add("hide");
@@ -1873,6 +2036,111 @@ $("useCode").onclick = () => {
   const v = $("codeBox").value.trim();
   if (!v) { $("codeHint").textContent = "先把进度码粘到上面的框里。"; return; }
   importCode(v);
+};
+
+/* 记录页和每日休息页共用二维码预览，确认时直接使用已生成的文件。 */
+const backupDialog = $("backupDialog");
+let qrPreview = null;
+function qrHistoryKey() { return KEY + ":qr:" + prof().id; }
+function renderBackupStatus() {
+  let label = "二维码仅备份当前档案";
+  try {
+    const last = JSON.parse(localStorage.getItem(qrHistoryKey()));
+    if (last && last.epoch === S.epoch && Number.isFinite(last.at)) {
+      const at = new Date(last.at);
+      label = (last.shared ? "上次分享" : "上次发起下载") + " " + todayStr(at) + " " + at.toTimeString().slice(0, 5);
+    }
+  } catch { /* 附加记录不可用时，仍可备份 */ }
+  $("recordBackupStatus").textContent = prof().name + " · " + label;
+}
+
+async function makeProgressPng(code) {
+  const qr = progressQr(code);
+  // 留四格白边，整数像素绘制，避免从相册导入时再次缩放。
+  const n = qr.getModuleCount(), unit = Math.floor(900 / (n + 8));
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = (n + 8) * unit;
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = "#000";
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (qr.isDark(r, c)) g.fillRect((c + 4) * unit, (r + 4) * unit, unit, unit);
+    }
+  }
+  const pixels = g.getImageData(0, 0, canvas.width, canvas.height);
+  if (jsQR(pixels.data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" })?.data !== code)
+    throw new Error("二维码未通过识别检查");
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("图片生成失败");
+  return new File([blob], "围棋闯关进度_" + todayStr() + "_" + Date.now() + ".png", { type: "image/png" });
+}
+function canSharePng(file) {
+  try { return !!(navigator.share && navigator.canShare?.({ files: [file] })); }
+  catch { return false; }
+}
+async function openProgressBackup() {
+  if (backupDialog.open) return;
+  const preview = qrPreview = { key: qrHistoryKey(), epoch: S.epoch };
+  const tip = $("backupTip"), confirmBtn = $("backupConfirm");
+  $("backupProfile").textContent = prof().name;
+  confirmBtn.disabled = true;
+  tip.textContent = "正在生成二维码…";
+  backupDialog.showModal();
+  try {
+    if (dayRunAt && recordDayTime()) save();
+    const p = readBackupSnapshot().profiles.find(item => item.id === prof().id);
+    if (!p || saveBlocked) throw new Error("档案已变更");
+    $("backupProfile").textContent = p.name + " · " + todayStr();
+    const code = await encodeCode(packPortable(true, true, p, 100));
+    const file = await makeProgressPng(code);
+    if (qrPreview !== preview || !backupDialog.open) return;
+    preview.file = file;
+    preview.share = canSharePng(file);
+    preview.url = URL.createObjectURL(file);
+    $("backupQr").src = preview.url;
+    $("backupQr").classList.remove("hide");
+    tip.textContent = preview.share
+      ? "确认后在系统菜单中选「存储图像」。也可以长按二维码保存。"
+      : "确认后将下载二维码图片。要存入相册，也可以长按二维码保存。";
+    confirmBtn.disabled = false;
+  } catch {
+    if (qrPreview === preview) tip.textContent = "二维码生成失败，请重试，或到「我的」导出完整备份。";
+  }
+}
+$("recordBackup").onclick = $("maskBackup").onclick = openProgressBackup;
+$("backupCancel").onclick = () => backupDialog.close();
+backupDialog.onclose = () => {
+  if (backupDialog.open) return;
+  if (qrPreview?.url) URL.revokeObjectURL(qrPreview.url);
+  qrPreview = null;
+  $("backupQr").removeAttribute("src");
+  $("backupQr").classList.add("hide");
+};
+$("backupConfirm").onclick = async () => {
+  const preview = qrPreview, btn = $("backupConfirm"), tip = $("backupTip");
+  if (!preview?.file || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    if (preview.share) await navigator.share({ files: [preview.file] });
+    else downloadBackup(preview.file, preview.file.name);
+    try {
+      localStorage.setItem(preview.key, JSON.stringify({ at: Date.now(), shared: preview.share, epoch: preview.epoch }));
+    } catch { /* 图片已交给系统，历史记录失败不重复发起 */ }
+    renderBackupStatus();
+    if (qrPreview === preview) tip.textContent = preview.share
+      ? "已交给系统处理，请到相册确认图片是否保存。"
+      : "已发起图片下载，请在下载列表中确认。";
+  } catch (e) {
+    if (qrPreview !== preview) return;
+    if (e.name === "AbortError") tip.textContent = "已取消分享。可以返回或重新确认。";
+    else if (preview.share) {
+      preview.share = false;
+      tip.textContent = "无法分享。可长按图片保存，或再次点「确认备份」下载图片。";
+    } else tip.textContent = "无法下载，请长按二维码保存图片。";
+    btn.disabled = false;
+  }
 };
 
 /* 扫码 / 相册 */
@@ -1927,10 +2195,18 @@ function scanLoop(my) {
 $("scanCode").onclick = async () => {
   if (typeof jsQR !== "function") { $("codeHint").textContent = "扫码功能只在网页版可用；单文件版请用系统相机扫，或复制文本码。"; return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $("codeHint").textContent = "这个浏览器不提供摄像头接口，换 Chrome 试试。"; return; }
+  stopScan();
   const my = ++scanSession;
   try {
-    scanStream = await openCamera();
+    const stream = await openCamera();
+    // 等待摄像头授权时用户可能已离开“我的”。
+    if (my !== scanSession) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    scanStream = stream;
   } catch (e) {
+    if (my !== scanSession) return;
     $("codeHint").textContent = "打不开相机：" + ((e && e.message) || e) + "（需要 https 或 localhost，并允许相机权限）";
     return;
   }
@@ -1941,11 +2217,18 @@ $("scanCode").onclick = async () => {
   scanLoop(my);
 };
 $("scanCancel").onclick = () => stopScan();
-$("qrFile").onchange = e => {
+$("recordRestore").onclick = () => $("recordQrFile").click();
+$("recordQrFile").onchange = $("qrFile").onchange = async e => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
+  const fromRecords = e.target === $("recordQrFile");
+  const hint = $(fromRecords ? "recordRestoreStatus" : "codeHint");
+  e.target.value = "";
+  hint.textContent = "正在识别二维码…";
   const img = new Image();
-  img.onload = () => {
+  try {
+    img.src = URL.createObjectURL(f);
+    await img.decode();
     const cv = $("scanCanvas");
     const scale = Math.min(1, 900 / Math.max(img.width, img.height));
     cv.width = Math.round(img.width * scale);
@@ -1954,18 +2237,197 @@ $("qrFile").onchange = e => {
     g.drawImage(img, 0, 0, cv.width, cv.height);
     const data = g.getImageData(0, 0, cv.width, cv.height);
     const res = jsQR(data.data, cv.width, cv.height, { inversionAttempts: "attemptBoth" });
-    URL.revokeObjectURL(img.src);
     if (res && res.data) {
       const code = pickCode(res.data);
-      if (code) importCode(code);
-      else $("codeHint").textContent = "图里的二维码不是进度码";
+      if (code) await importCode(code, fromRecords);
+      else hint.textContent = "图里的二维码不是进度码";
     } else {
-      $("codeHint").textContent = "没认出二维码，换一张清楚点的图";
+      hint.textContent = "没认出二维码，请选择备份时保存的图片。";
     }
-  };
-  img.onerror = () => { $("codeHint").textContent = "图片打不开"; };
-  img.src = URL.createObjectURL(f);
+  } catch {
+    hint.textContent = "图片打不开，请重新选择。";
+  } finally {
+    if (img.src) URL.revokeObjectURL(img.src);
+  }
+};
+
+/* ---------- 完整文件备份 ---------- */
+const BACKUP_FILE_FORMAT = "gshj-backup";
+const BACKUP_FILE_VERSION = 1;
+const BACKUP_FILE_LIMIT = 10 * 1024 * 1024;
+let backupRestorePending = false;
+
+function validateBackupFile(payload) {
+  const record = value => value && typeof value === "object" && !Array.isArray(value);
+  const fields = (value, keys) => record(value) && Object.keys(value).length === keys.length &&
+    keys.every(key => Object.prototype.hasOwnProperty.call(value, key));
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const counters = (value, keys) => fields(value, keys) && keys.every(key => count(value[key]));
+  const check = (ok, label) => { if (!ok) throw new Error(label + "记录不完整或格式不正确。"); };
+
+  if (!record(payload) || payload.format !== BACKUP_FILE_FORMAT) {
+    throw new Error("请选择由围棋闯关导出的完整备份文件。");
+  }
+  if (payload.version !== BACKUP_FILE_VERSION) throw new Error("不支持此备份文件的格式版本。");
+  check(fields(payload, ["format", "version", "exportedAt", "data"]), "备份文件");
+  const { exportedAt, data } = payload;
+  check(typeof exportedAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(exportedAt) &&
+    Number.isFinite(Date.parse(exportedAt)) && new Date(exportedAt).toISOString() === exportedAt, "导出时间");
+  check(fields(data, ["v", "cur", "sel", "limit", "mode", "min", "profiles", "sfx", "auto"]) && data.v === 7, "存档");
+  check(Array.isArray(data.profiles) && data.profiles.length > 0 && count(data.cur) && data.cur < data.profiles.length, "档案");
+  check([0, 1].includes(data.sel) && [15, 30, 60].includes(data.limit) && ["time", "free"].includes(data.mode) &&
+    count(data.min) && data.min >= 5 && data.min <= 60 && typeof data.auto === "boolean" &&
+    fields(data.sfx, ["on", "vol"]) && typeof data.sfx.on === "boolean" && Number.isFinite(data.sfx.vol) &&
+    data.sfx.vol >= 0 && data.sfx.vol <= 1, "设置");
+
+  const ids = new Set();
+  const progressFields = ["round", "done", "guanDone", "wrong", "plays", "active", "left", "bestRound"];
+  const profiles = data.profiles.map(p => {
+    const keys = ["id", "name", "lv", "today", "hist", "wrong", "stat"];
+    if (p?.medals !== undefined) {
+      check(Medals.valid(p.medals), "勋章");
+      keys.push("medals");
+    }
+    check(fields(p, keys) && backupInt(p.id) && p.id > 0 &&
+      !ids.has(p.id) && typeof p.name === "string" && p.name.length > 0 && p.name.length <= 12, "档案");
+    ids.add(p.id);
+    check(Array.isArray(p.lv) && p.lv.length === 2, "闯关");
+    const lv = p.lv.map((level, gi) => {
+      // 早期完整备份还没有半题记录，只有旧字段全匹配时才补空棋谱。
+      const L = fields(level, progressFields) ? { ...level, moves: [], movesFor: -1 } : level;
+      check(fields(L, [...progressFields, "moves", "movesFor"]) &&
+        [L.round, L.done, L.guanDone, L.wrong, L.plays, L.left, L.bestRound].every(backupInt) &&
+        L.round > 0 && typeof L.active === "boolean" && sameState(L, repairLv({ ...L }, gi, null)), "闯关");
+      check((L.movesFor === -1 || (backupInt(L.movesFor) && L.movesFor < bankLenOf(gi))) &&
+        Array.isArray(L.moves) && L.moves.length <= 200 && (L.moves.length === 0 || L.movesFor === L.done) &&
+        L.moves.every(m => Array.isArray(m) && m.length === 3 && count(m[0]) && count(m[1]) &&
+          inBoard(m[0], m[1]) && m[2] === 1), "半题落子");
+      return L;
+    });
+    check(fields(p.today, ["d", "n", "sec", "fo", "fa", "bonus"]) && (p.today.d === "" || validBackupDate(p.today.d)) &&
+      [p.today.n, p.today.sec, p.today.fo, p.today.fa, p.today.bonus].every(count), "今日");
+    check(record(p.hist) && Object.entries(p.hist).every(([day, value]) =>
+      validBackupDate(day) && counters(value, ["n", "sec"])), "历史练习");
+    check(counters(p.stat, Object.keys(blankStat())), "战绩");
+    check(Array.isArray(p.wrong) && p.wrong.length <= 100 && p.wrong.every(w =>
+      fields(w, ["lv", "idx", "no", "reason", "d", "round", "guan", "ti"]) && [0, 1].includes(w.lv) &&
+      backupInt(w.idx) && w.idx < bankLenOf(w.lv) && backupInt(w.no) && typeof w.reason === "string" &&
+      Object.prototype.hasOwnProperty.call(RCODE, w.reason) &&
+      validBackupDate(w.d) && backupInt(w.round) && w.round > 0 && backupInt(w.guan) && w.guan > 0 &&
+      backupInt(w.ti) && w.ti > 0 && w.ti <= N_TI), "错题");
+    return { ...p, lv, medals:p.medals || Medals.migrate({ ...p, lv }) };
+  });
+  return { ...data, profiles };
+}
+
+function setBackupFileStatus(message, retry = false) {
+  $("backup-file-status").textContent = message;
+  $("backup-file-detail-status").textContent = message;
+  $("backup-file-notice").classList.remove("hide");
+  $("backup-file-retry").classList.toggle("hide", !retry);
+}
+
+function readBackupSnapshot() {
+  // 同步读取保存日志，下载仍在用户点击的处理函数中。如果此时有提交，重新读一次。
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const committed = localStorage.getItem(KEY);
+    const state = processSaveJournal(false);
+    if (committed !== localStorage.getItem(KEY)) continue;
+    const latest = savePending ? mergeSave(state, { base: saveBase, next: S }) : state;
+    const { epoch, ...data } = latest;
+    return data;
+  }
+  throw new Error("其他页面正在保存进度，请手动重试。");
+}
+
+function downloadBackup(file, name) {
+  const link = document.createElement("a");
+  if (!("download" in link)) throw new Error("此浏览器不支持下载备份文件。");
+  const url = URL.createObjectURL(file);
+  link.download = name;
+  link.href = url;
+  link.hidden = true;
+  try {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
+function exportBackupFile() {
+  try {
+    const at = new Date();
+    const payload = { format: BACKUP_FILE_FORMAT, version: BACKUP_FILE_VERSION, exportedAt: at.toISOString(), data: readBackupSnapshot() };
+    payload.data = validateBackupFile(payload);
+    const file = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    if (file.size > BACKUP_FILE_LIMIT) throw new Error("备份文件超过 10 MB。");
+    const time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(n => String(n).padStart(2, "0")).join("-");
+    const ms = String(at.getMilliseconds()).padStart(3, "0");
+    downloadBackup(file, `围棋闯关备份_${todayStr(at)}_${time}-${ms}.json`);
+    setBackupFileStatus("已发起下载，请确认文件已保存。" +
+      (savePending ? " 此备份已包含尚未写入本机的练习进度。" : ""), true);
+    return true;
+  } catch (e) {
+    setBackupFileStatus("未能发起备份下载。 " + e.message, true);
+    return false;
+  }
+}
+
+async function importBackupFile(file) {
+  if (!file || backupRestorePending) return false;
+  backupRestorePending = true;
+  try {
+    if (file.size > BACKUP_FILE_LIMIT) throw new Error("备份文件超过 10 MB。");
+    let payload;
+    try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())); }
+    catch (e) { throw new Error("无法读取此 JSON 备份文件，文件可能不完整。"); }
+    const data = validateBackupFile(payload);
+    if (saveBlocked || !$("play").classList.contains("hide")) throw new Error("请回到首页后重新选择备份文件。");
+    const when = new Date(payload.exportedAt).toLocaleString("zh-CN", { hour12: false });
+    if (!confirm(`恢复 ${when} 导出的完整备份（${data.profiles.length} 个孩子档案）？\n\n这会覆盖此浏览器内的全部档案、勋章、练习记录和设置。`)) {
+      setBackupFileStatus("已取消恢复。");
+      return false;
+    }
+
+    // 新 epoch 与清空进度使用相同的冲突规则。整份存档写入成功后才更新页面状态。
+    const restore = () => {
+      if (saveBlocked || !$("play").classList.contains("hide")) throw new Error("请回到首页后重新选择备份文件。");
+      const restored = { ...data, epoch: pageId + ":" + (++saveSeq) };
+      const restoredBase = copyState(restored);
+      try {
+        if (storageLocks) processSaveJournal(true);
+        if (localStorage.getItem(conflictKey + pageId)) throw new Error("stale page");
+        localStorage.setItem(KEY, JSON.stringify(restored));
+      } catch (e) {
+        throw new Error("浏览器未能写入完整备份，请检查存储空间或重新打开页面后重试。");
+      }
+      S = restored;
+      saveBase = restoredBase;
+      savePending = false;
+      saveWarned = false;
+    };
+    if (storageLocks) await storageLocks.request(KEY, restore);
+    else restore();
+    $("whoPanel").classList.add("hide");
+    renderHome();
+    setBackupFileStatus(`已恢复 ${data.profiles.length} 个孩子档案及全部练习记录和设置。`);
+    return true;
+  } catch (e) {
+    setBackupFileStatus("恢复失败。" + e.message);
+    return false;
+  } finally {
+    backupRestorePending = false;
+  }
+}
+
+$("backup-export-file").onclick = $("backup-file-retry").onclick = () => exportBackupFile();
+$("backup-import-file").onclick = () => $("backup-file-input").click();
+$("backup-file-input").onchange = e => {
+  const file = e.target.files[0];
   e.target.value = "";
+  if (file) importBackupFile(file);
 };
 
 $("resetAll").onclick = () => {
@@ -1976,8 +2438,102 @@ $("resetAll").onclick = () => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { stashLeft(); pauseCd(); stopDayTimer(); save(); }   // 切后台可能就被系统杀掉，先存
-  else if (!$("play").classList.contains("hide")) { resumeCd(); startDayTimer(); }
+  else if (!$("play").classList.contains("hide") && !$("play").classList.contains("daily-rest")) { resumeCd(); startDayTimer(); }
 });
+
+/* ---------- 勋章墙 ---------- */
+const newMedals = [];
+let medalTimer;
+function awardMedals(p, date, event) {
+  newMedals.push(...Medals.record(p.medals, date, event));
+}
+function showMedalWin(target) {
+  const box = $(target);
+  box.replaceChildren();
+  if (!newMedals.length) return;
+  const wins = newMedals.splice(0);
+  box.innerHTML = '<div class="medal-icons">' + wins.map(id => medalArt(id,true)).join("") +
+    '</div><div>获得勋章 · ' + wins.map(id => Medals.byId[id].name).join("、") + '</div>';
+  SFX.medal();
+  if (target === "medalToast") {
+    clearTimeout(medalTimer);
+    medalTimer = setTimeout(() => box.replaceChildren(), 3200);
+  }
+}
+function renderMedalLink() {
+  const earned = prof().medals.earned;
+  const ids = Object.keys(earned).reverse();
+  const show = ids.slice(0,3);
+  const link = $("homeMedals");
+  $("medalCount").textContent = ids.length + " / " + Medals.list.length + " 枚";
+  link.querySelector(".recent-medals")?.remove();
+  if (show.length) {
+    const icons = document.createElement("span");
+    icons.className = "recent-medals";
+    icons.innerHTML = show.map(id => medalArt(id,true)).join("");
+    link.prepend(icons);
+  }
+  link.setAttribute("aria-label", "我的勋章，已获得 " + ids.length + " 枚" +
+    (ids.length ? "，最近获得" + show.map(id => Medals.byId[id].name).join("、") : ""));
+}
+const wallHints = [
+  "每完成一轮获得一枚。重刷保留已获勋章，手动跳过部分题目的轮次不发章。",
+  "只计正式闯关。答错、跳过或超时都会中断连对。重试的关卡不算一次通过。",
+  "每天完成一道闯关题或独立订正一道错题就算练习一天。休息不会清零。",
+  "在错题本中不看答案、一次走对整题才算独立订正。每道错题只计一次。"
+];
+function showMedalGroup(group) {
+  const m = prof().medals, has = id => Medals.own(m.earned,id);
+  const items = Medals.list.filter(a => a.group === group);
+  $("wallTabs").querySelectorAll("button").forEach((b,i) => b.setAttribute("aria-pressed", String(i === group)));
+  function tile(a) {
+    const got = has(a.id);
+    const state = got ? (m.earned[a.id] || "已补发") : a.rule;
+    return '<button type="button" aria-haspopup="dialog" class="medal-tile' + (got ? ' earned' : '') +
+      '" data-medal="' + a.id + '">' + medalArt(a.id,got) + '<strong>' + a.name +
+      '</strong><small>' + state + '</small></button>';
+  }
+  function section(title, entries) {
+    return '<section><h3>' + title + '<small>' + entries.filter(a=>has(a.id)).length + ' / ' + entries.length +
+      '</small></h3><div class="medal-grid">' + entries.map(tile).join("") + '</div></section>';
+  }
+  $("wallBody").innerHTML = (group ? section(Medals.groups[group] + "勋章",items) :
+    section("级位",items.slice(0,9)) + section("段位",items.slice(9))) +
+    '<p class="wall-hint">' + wallHints[group] + '</p>';
+  window.scrollTo(0, 0);
+}
+function renderMedalWall() {
+  const ids = Object.keys(prof().medals.earned);
+  $("wallTotal").textContent = prof().name + " · 已获得 " + ids.length + " / " + Medals.list.length + " 枚";
+  $("wallTabs").innerHTML = Medals.groups.map((s,i) => '<button type="button" data-group="'+i+'">'+s+'</button>').join("");
+  showMedalGroup(ids.length ? Medals.byId[ids[ids.length-1]].group : 0);
+  Medals.renderNext(prof(),S.sel);
+}
+$("detailClose").onclick = () => $("medalDetail").close();
+$("wallTabs").onclick = e => {
+  const b = e.target.closest("button");
+  if (b) showMedalGroup(+b.dataset.group);
+};
+$("wallNext").onclick = $("wallBody").onclick = e => {
+  const b = e.target.closest("[data-medal]");
+  if (!b) return;
+  const a = Medals.byId[b.dataset.medal], m = prof().medals;
+  const got = Medals.own(m.earned,a.id);
+  $("medalArt").innerHTML = medalArt(a.id,got);
+  $("medalTitle").textContent = a.name;
+  $("medalRule").textContent = a.rule;
+  let status = "尚未获得";
+  if (got) status = m.earned[a.id] ? "获得于 " + m.earned[a.id] : "根据历史进度补发";
+  else if (a.goal) status = "当前进度 " + Medals.count(m,a.metric) + " / " + a.goal;
+  else if (!a.group) {
+    const g = Number(a.id.startsWith("d")), round = +a.id.slice(1), l = prof().lv[g];
+    status = l.round === round && !m.skipRound[g] ? "已通过 " + Math.floor((l.done-l.guanDone)/N_TI) + " / " + round*10 + " 关" :
+      "从本轮第 1 关开始，完成全部 " + round*10 + " 关";
+  }
+  if (!got && b.closest("#wallNext")) status = b.querySelector("small").textContent;
+  $("medalState").textContent = status;
+  $("medalDetail").showModal();
+};
 
 /* ---------- 启动 ---------- */
 renderHome();

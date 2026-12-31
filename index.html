@@ -4,12 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="v1.0.21">
+<meta name="build" content="v1.0.32">
 <title>围棋死活大师 · 过关斩将</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="medal-wall.css">
+<link rel="stylesheet" href="play-adapt.css">
 <!--PWA-HEAD-->
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#a35f28">
+<meta name="theme-color" content="#B94A13">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -22,85 +24,162 @@
 <div class="wrap">
 
 <div id="home">
-  <header class="home-head">
-    <div class="home-brand">
-      <svg class="board-mark" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#eedcc0"/><path d="M7 13.5h20m-20 7h20m-13.5-14v21m7-21v21" fill="none" stroke="#a67649"/><circle cx="13.5" cy="13.5" r="4" fill="#29261e"/><circle cx="20.5" cy="20.5" r="4" fill="#fffcf3" stroke="#b09a7b" stroke-width=".5"/></svg>
-      <h1>围棋闯关</h1>
+  <section id="tab-challenge" class="page" aria-label="闯关">
+    <header class="hero">
+      <h1>过关斩将</h1>
+      <span id="habit"></span>
+    </header>
+    <div class="dashboard">
+      <section class="card challenge" aria-label="闯关进度">
+        <div class="challenge-title">
+          <details id="levelDetails">
+            <summary aria-label="切换练习难度"><span id="nowRank">级位</span></summary>
+            <div class="levels" id="levels" role="group" aria-label="选择难度"></div>
+          </details>
+          <span>第 <b id="nowRound">1</b> 轮</span>
+        </div>
+        <span class="sr-only" id="challengeLabel">准备闯关</span>
+        <h2 class="nowjie" id="challengePosition">第 <b id="nowJie">1</b> 关 · 第 <b id="nowTi">1</b> 题</h2>
+        <div class="dots" id="dots" aria-hidden="true"></div>
+        <button class="btn primary-arrow" id="resume">开始闯关</button>
+        <button class="btn primary-arrow hide" id="newRun">重刷本难度</button>
+        <div class="hint hide" id="newHint"></div>
+        <details id="limitDetails" class="limit-details">
+          <summary><span>本关已做 <b id="ringtxt">0 / 10</b></span><b id="limitSummary">每题 60 秒</b></summary>
+          <div class="seg" id="limitSeg" role="group" aria-label="每题的限时">
+            <button type="button" data-s="15">15 秒</button>
+            <button type="button" data-s="30">30 秒</button>
+            <button type="button" data-s="60">60 秒</button>
+          </div>
+        </details>
+      </section>
+      <section class="home-today" aria-label="本周练习和快捷入口">
+        <button class="card" id="homeWeek" type="button" data-go="records" aria-controls="tab-records">
+          <span class="week-top"><strong>本周打卡</strong><span>今天 <b id="homeCount">0</b> 题 · <b id="homeMinutes">0</b> 分钟 〉</span></span>
+          <span id="weekDays"></span>
+        </button>
+        <div class="shortcuts">
+          <button type="button" id="homeErrors" data-go="wrong" aria-controls="tab-wrong">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#217aa5" d="M2 10Q10 5 24 10Q38 5 46 10V42Q36 39 24 44Q12 39 2 42Z"/><path fill="#fffdfa" stroke="#185272" stroke-width="2" d="M5 7Q14 4 24 9Q34 4 43 7V37Q34 34 24 39Q14 34 5 37ZM24 9V39"/><path fill="#ffbd26" d="M32 5h6v16l-3-3-3 3Z"/></svg>
+            <span>错题本<small><b id="homeWrong">0</b> 道待复习</small></span>
+          </button>
+          <button type="button" id="homeMedals" data-go="medals" aria-controls="tab-medals">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#008675" d="M12 21L7 46l15-6 16 6-3-25Z"/><circle fill="#f6ad14" cx="23" cy="19" r="18"/><circle fill="#ffcd43" cx="23" cy="18" r="14"/><path fill="#fff5bc" d="M23 6l4 7 8 2-6 6 1 8-7-4-7 4 1-8-6-6 8-2Z"/></svg>
+            <span>我的勋章<small id="medalCount"></small></span>
+          </button>
+        </div>
+      </section>
     </div>
-    <button type="button" id="whoBtn" class="whobtn" aria-label="练习档案" aria-expanded="false" aria-controls="whoPanel"><b id="whoName">—</b><i aria-hidden="true">▾</i></button>
-  </header>
-  <div class="whoPanel hide" id="whoPanel"></div>
-
-  <section class="difficulty" aria-labelledby="difficultyLabel">
-    <h2 id="difficultyLabel">练习难度</h2>
-    <div class="levels" id="levels"></div>
   </section>
+  <div class="backup-file-notice hide" id="backup-file-notice">
+    <p id="backup-file-status" role="status"></p>
+    <button type="button" class="btn ghost small hide" id="backup-file-retry">手动下载备份</button>
+  </div>
 
-  <section class="card challenge" aria-label="闯关进度">
-    <div class="challenge-kicker" id="challengeLabel">准备闯关</div>
-    <h2 class="nowjie" id="challengePosition">第 <b id="nowJie">1</b> 关 · 第 <b id="nowTi">1</b> 题</h2>
-    <div class="challenge-meta"><span id="nowRank">级位</span> · 第 <span id="nowRound">1</span> 轮</div>
-    <div class="challenge-progress"><span>本关已做</span><b id="ringtxt">0 / 10</b></div>
-    <div class="dots" id="dots" aria-hidden="true"></div>
-    <button class="btn primary-arrow" id="resume">开始闯关</button>
-    <button class="btn primary-arrow hide" id="newRun">重刷本难度</button>
-    <div class="hint hide" id="newHint"></div>
-    <details id="limitDetails" class="limit-details">
-      <summary><span>每题限时</span><b id="limitSummary">60 秒</b></summary>
-      <div class="seg" id="limitSeg" role="group" aria-label="每题的限时">
-        <button type="button" data-s="15">15 秒</button>
-        <button type="button" data-s="30">30 秒</button>
-        <button type="button" data-s="60">60 秒</button>
-      </div>
-    </details>
-  </section>
-
-  <details class="fold card wrong-card" id="wrongDetails">
+  <section id="tab-wrong" class="page subpage hide" aria-label="错题">
+    <h1>错题本</h1>
+    <div id="wrongEmpty" class="hide">
+      <i class="coach-panda" data-mood="encourage" aria-hidden="true"></i>
+      <h2>这里还没有错题</h2>
+      <p>遇到难题，我们再一起练。</p>
+      <button type="button" class="btn" data-go="challenge">回去闯关</button>
+    </div>
+  <details class="fold card wrong-card" id="wrongDetails" open>
     <summary><span>复习错题</span><b class="fold-meta"><span id="wrongN">0</span> 道</b></summary>
     <div class="foldbody">
-      <div id="wrongList" class="wrongList"><div class="emptyLine">还没有错题</div></div>
-      <div class="hint" id="wrongMore"></div>
       <div class="hint">点一条不限时重做。不看答案、整题一次走对，就会移出错题集。</div>
+      <button type="button" id="wrongMore" class="hide" aria-expanded="false" aria-controls="wrongList">查看全部</button>
+      <div id="wrongList" class="wrongList"></div>
     </div>
   </details>
 
-  <details class="fold card records" id="recordDetails" open>
-    <summary><span>今天的练习<small><b id="tdN">0</b> 题 · <b id="tdMin">0</b> 分钟</small></span><b class="fold-meta">练习记录</b></summary>
-    <div class="foldbody">
-    <div class="row"><span>今日首答正确率</span><b id="tdFirst">—</b></div>
-    <div class="roundline" id="roundLine">本轮 0 / 100 题</div>
-    <section class="record-block">
-    <h2>我的战绩</h2>
-    <div class="statgrid">
-      <div class="stat"><b id="stOk">0</b><span>累计过关</span></div>
-      <div class="stat"><b id="stFirst">0</b><span>最佳轮次</span></div>
-      <div class="stat"><b id="stPass">0</b><span>闯关次数</span></div>
-      <div class="stat"><b id="stTime">0</b><span>超时次数</span></div>
-    </div>
-    </section>
-
-    <section class="record-block">
-    <h2>活跃地图</h2>
-    <div class="row"><span>看多久</span>
-      <span class="seg" id="mapSeg">
-        <button type="button" data-v="month">本月</button>
-        <button type="button" data-v="12w">近 12 周</button>
-      </span>
-    </div>
-    <div class="row" id="streakRow"><span>连续做题</span><span id="streak">连续 0 天</span></div>
-    <div class="calhead" id="calHead"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
-    <div class="cal" id="cal"></div>
-    <div class="legend">
-      <span>未做</span><i class="lv0"></i><span>1–10</span><i class="lv1"></i><span>11–20</span><i class="lv2"></i>
-      <span>21–30</span><i class="lv3"></i><span>31–50</span><i class="lv4"></i><span>51+</span><i class="lv5"></i>
-    </div>
-    <div class="hint" id="calHint">本月每天做了多少题</div>
-    <div class="row" style="margin-top:6px"><span id="calSumLabel">本月累计</span><span id="calSum">—</span></div>
   </section>
+  <section id="tab-medals" class="page subpage hide" aria-labelledby="wallTitle">
+  <div id="medalWall">
+  <header class="wall-head">
+    <svg class="wall-art" aria-hidden="true" viewBox="0 0 240 112" fill="none">
+      <circle cx="149" cy="52" r="29" fill="#f5cf88"/>
+      <path d="M0 112 65 58 88 71 108 52 138 74 162 56 197 83 240 47V112" fill="#50787a"/>
+      <path d="M0 112Q61 64 116 86T240 56V112" fill="#315e67"/>
+      <path d="M35 112Q85 66 152 91T244 71V112" fill="#163c4c"/>
+      <path d="M32 97Q74 67 110 78T162 91Q199 95 240 56M120 96Q171 115 240 78M90 103Q168 118 215 99" stroke="#efcb8b" opacity=".65"/>
+      <path d="M82 34q6-1 11 4 2-6 8-7m-1 12q4-1 7 2 2-4 6-5" stroke="#ffedc6" stroke-width="1.6"/>
+    </svg>
+    <div><h1 id="wallTitle">勋章墙</h1><p id="wallTotal"></p><div id="wallProgress"></div></div>
+  </header>
+  <div id="wallNext"></div>
+  <div id="wallTabs" role="group" aria-label="勋章类别"></div>
+  <div id="wallBody"></div>
+  </div>
+  </section>
+  <section id="tab-records" class="page subpage hide" aria-label="记录">
+    <h1>练习记录</h1>
+    <div class="card record-card">
+      <section>
+      <h2>我的战绩</h2>
+      <div class="statgrid">
+        <div class="stat"><b id="stOk">0</b><span>累计过关</span></div>
+        <div class="stat"><b id="stFirst">0</b><span>最佳轮次</span></div>
+        <div class="stat"><b id="stPass">0</b><span>闯关次数</span></div>
+        <div class="stat"><b id="stTime">0</b><span>超时次数</span></div>
+      </div>
+      </section>
+      <details class="fold records" id="recordDetails" open>
+        <summary><span>今天的练习<small><b id="tdN">0</b> 题 · <b id="tdMin">0</b> 分钟</small></span></summary>
+        <div class="foldbody">
+        <div class="record-metrics">
+          <div><span>今日整题正确率</span><b id="tdFirst">—</b><small id="tdBreakdown"></small></div>
+          <div><span id="roundName">本轮进度</span><b id="roundRatio">0%</b>
+            <progress id="roundMeter" max="100" value="0" aria-labelledby="roundName"></progress>
+            <small id="roundLine">本轮 0 / 100 题</small>
+          </div>
+        </div>
+        <p class="hint">正确率按今天两档闯关的整题结果计算，跳过和超时也算错。错题复习另计。</p>
+        <section class="record-block">
+        <h2>活跃地图</h2>
+        <div class="row"><span>看多久</span>
+          <span class="seg" id="mapSeg">
+            <button type="button" data-v="month">本月</button>
+            <button type="button" data-v="12w">近 12 周</button>
+          </span>
+        </div>
+        <div class="row" id="streakRow"><span>连续做题</span><span id="streak">连续 0 天</span></div>
+        <div class="calhead" id="calHead"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+        <div class="cal" id="cal"></div>
+        <div class="legend">
+          <span>未做</span><i class="lv0"></i><span>1–10</span><i class="lv1"></i><span>11–20</span><i class="lv2"></i>
+          <span>21–30</span><i class="lv3"></i><span>31–50</span><i class="lv4"></i><span>51+</span><i class="lv5"></i>
+        </div>
+        <div class="hint" id="calHint">本月每天做了多少题</div>
+        <div class="row" style="margin-top:6px"><span id="calSumLabel">本月累计</span><span id="calSum">—</span></div>
+      </section>
+        </div>
+      </details>
     </div>
-  </details>
 
-  <details class="fold card settings" id="settingsDetails">
+    <section class="card progress-tools" aria-labelledby="progressTitle">
+      <h2 id="progressTitle">进度管理</h2>
+      <p id="recordBackupStatus" role="status"></p>
+      <p id="recordRestoreStatus" role="status"></p>
+      <div class="progress-actions">
+        <button type="button" class="btn" id="recordBackup" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14v3h3v4m4-7v3m-7 4h.1M21 21h.1"/></svg>
+          备份进度
+        </button>
+        <button type="button" class="btn ghost" id="recordRestore">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.4 10a9 9 0 1 1 1.5 7.5M12 7v5l3 2"/></svg>
+          恢复进度
+        </button>
+      </div>
+      <input type="file" id="recordQrFile" accept="image/*" hidden>
+    </section>
+  </section>
+  <section id="tab-settings" class="page subpage hide" aria-label="我的">
+    <header class="home-head"><h1>我的</h1>
+      <button type="button" id="whoBtn" class="whobtn" aria-label="练习档案" aria-expanded="false" aria-controls="whoPanel"><b id="whoName">—</b><i aria-hidden="true">▾</i></button>
+    </header>
+    <div class="whoPanel hide" id="whoPanel"></div>
+  <details class="fold card settings" id="settingsDetails" open>
     <summary>练习设置</summary>
     <div class="foldbody">
     <div class="row"><span>每日节奏</span>
@@ -127,15 +206,17 @@
     <summary>怎么玩</summary>
     <div class="foldbody">
       <ol class="how">
-        <li><b>先选时间</b>15 / 30 / 60 秒，这是<b>每一题的固定时间</b>：从翻到这题就开始倒数，走对了第一手也不停，一直数到做完或者时间到。时间到记一次错。</li>
-        <li><b>再选难度</b>只有两个入口：<b>级位</b>（90 关）和<b>段位</b>（60 关）。点一下选中，再点「开始闯关」。</li>
-        <li><b>孩子档案</b>顶部「练习档案」可以给每个孩子建一个档案，级位/段位的进度各存各的，互不影响。</li>
-        <li><b>每关 10 题，允许错 1 题</b>错题不会当场结束，把 10 题做完再一起算总账：错 2 题以上本关不通过，第 10 题做完会直接弹窗，点一下从本关第 1 题重来。超时也算错一题；下在非法点（已经有子 / 不入气 / 打劫）只提示，不算错。</li>
+        <li><b>每题限时</b>15 / 30 / 60 秒，这是<b>每一题的固定时间</b>：从翻到这题就开始倒数，走对了第一手也不停，一直数到做完或者时间到。时间到记一次错。</li>
+        <li><b>选择难度</b>点首页难度按钮，选择<b>级位</b>（90 关）或<b>段位</b>（60 关）。再点「开始闯关」。</li>
+        <li><b>孩子档案</b>在「我的」顶部点档案名称，可以给每个孩子建一个档案，级位/段位的进度各存各的，互不影响。</li>
+        <li><b>每关 10 题，允许错 1 题</b>错题不会当场结束，把 10 题做完再一起算总账：错 2 题以上本关不通过，第 10 题做错后可以先看正解，再点「看本关结果」。超时也算错一题；下在非法点（已经有子 / 不入气 / 打劫）只提示，不算错。</li>
         <li><b>答错一题</b>可以点「看正解」。红圈标出第一手，数字标出手顺；有多条正解时可以切换。看完点<b>「自己再走一次」</b>，凭记忆重走，不计分、不算错。</li>
         <li><b>答不出</b>也可以直接点棋盘下方的「跳过本题」，会记一次错（每关只允许错 1 题）。</li>
         <li><b>轮次</b>第 1 轮 100 题（10 关），第 2 轮 200 题（20 关），第 3 轮 300 题……每轮都从第 1 关重来，越往后做得越多。级位 9 轮（900 题）、段位 6 轮（600 题）。</li>
         <li><b>今天</b>「每日节奏」可选自由或固定时间；固定时间做完当天额度会提醒休息，也可以「再来 5 分钟」。</li>
-        <li><b>活跃地图 / 错题集</b>下面能看到本月每天做了多少题、连续几天；做错的题会进错题集。重做时不看答案、整题一次走对即可移出；看过答案或走错后，可点「重新挑战」。复习不影响闯关成绩。</li>
+        <li><b>勋章墙</b>点导航栏「勋章」或首页的「我的勋章」，查看 28 枚勋章。点一枚查看条件与进度。重刷保留已获勋章，手动跳过的题目不计入成就。</li>
+        <li><b>本周打卡</b>周一到周日，每天完成一道闯关题即可点亮星星。点打卡卡片查看记录。</li>
+        <li><b>活跃地图 / 错题集</b>在「记录」查看每天的题量和连续练习天数。做错的题会进错题集。重做时不看答案、整题一次走对即可移出；看过答案或走错后，可点「重新挑战」。复习不影响闯关成绩。</li>
       </ol>
       <div class="howbox">
         <div class="howt">轮次怎么加</div>
@@ -171,7 +252,14 @@
   <details class="fold card">
     <summary>备份 · 换设备</summary>
     <div class="foldbody">
-      <p class="hint" style="margin-top:0">进度只存在这台设备（按孩子档案分开）。换 iPad / 换浏览器时，用二维码或进度码搬一次。</p>
+      <section class="backup-file-tools" aria-label="完整文件备份">
+        <p class="hint">在「记录」点「备份进度」可保存当前孩子的二维码。要保留全部孩子、完整历史、中途落子和设置，请导出完整备份文件。</p>
+        <button type="button" class="btn quiet" id="backup-export-file">手动导出完整备份</button>
+        <button type="button" class="btn quiet" id="backup-import-file">从完整备份文件恢复</button>
+        <input type="file" id="backup-file-input" accept=".json,application/json" hidden>
+        <p class="hint backup-file-detail-status" id="backup-file-detail-status"></p>
+      </section>
+      <p class="hint">二维码和进度码可转移当前孩子的进度和勋章。</p>
       <button class="btn quiet" id="mkCode">显示本机进度二维码</button>
       <div class="qrBox hide" id="qrBox"></div>
       <div class="qrHint hide" id="qrHint">用另一台设备点「扫码导入」对准这个码</div>
@@ -194,14 +282,34 @@
 
       <label class="chk"><input type="checkbox" id="withWrong" checked> 连错题记录一起搬</label>
       <label class="chk"><input type="checkbox" id="withMap" checked> 连活跃地图一起搬</label>
-      <div class="hint" id="codeHint">导入默认覆盖本机当前档案（名字、进度、今日统计、错题、地图）；勾选「导入为新档案」则另建一个孩子。</div>
+      <div class="hint" id="codeHint">导入默认覆盖本机当前档案（名字、进度、勋章、今日统计、错题、地图）；勾选「导入为新档案」则另建一个孩子。</div>
     </div>
   </details>
   </div>
   </details>
 
-  <div class="foot">题库来自 2001 年《围棋死活大师-过关斩将》原盘 · 仅供自家练习使用 · <span class="ver">版本 v1.0.21</span>
-<!--PWA-UPDATE--><br><button class="chk" id="checkUpdate">检查更新</button>
+  <div class="foot">题库来自 2001 年《围棋死活大师-过关斩将》原盘 · 仅供自家练习使用 · <span class="ver">版本 v1.0.32</span>
+<!--PWA-UPDATE--><br><button class="chk" id="checkUpdate">检查更新</button><!--/PWA-UPDATE-->
+  </div>
+  </section>
+  <nav id="mainNav" aria-label="主导航">
+    <button data-tab="challenge" aria-current="page" aria-controls="tab-challenge">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="3" width="42" height="42" rx="10" fill="#ffcf77" stroke="#eca040"/><path stroke="#b87837" d="M10 12H38M10 24H38M10 36H38M12 10V38M24 10V38M36 10V38"/><circle cx="24" cy="24" r="8" fill="#243648"/><circle cx="12" cy="35" r="7" fill="white"/></svg>闯关
+    </button>
+    <button data-tab="wrong" aria-controls="tab-wrong">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#217aa5" d="M2 10Q10 5 24 10Q38 5 46 10V42Q36 39 24 44Q12 39 2 42Z"/><path fill="#fffdfa" stroke="#185272" stroke-width="2" d="M5 7Q14 4 24 9Q34 4 43 7V37Q34 34 24 39Q14 34 5 37ZM24 9V39"/><path fill="#ffbd26" d="M32 5h6v16l-3-3-3 3Z"/></svg>错题
+    </button>
+    <button data-tab="records" aria-controls="tab-records">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path stroke="#217755" stroke-width="4" fill="none" d="M24 40Q24 18 37 11M24 31L11 21"/><path fill="#40b76f" d="M24 26Q21 4 45 4Q47 25 24 26"/><path fill="#83cd54" d="M23 30Q4 37 2 14Q24 13 23 30"/><path fill="#ca8955" d="M7 44Q24 27 41 44Z"/></svg>记录
+    </button>
+    <button data-tab="medals" aria-controls="tab-medals">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#008675" d="M12 21L7 46l15-6 16 6-3-25Z"/><circle fill="#f6ad14" cx="23" cy="19" r="18"/><circle fill="#ffcd43" cx="23" cy="18" r="14"/><path fill="#fff5bc" d="M23 6l4 7 8 2-6 6 1 8-7-4-7 4 1-8-6-6 8-2Z"/></svg>勋章
+    </button>
+    <button data-tab="settings" aria-controls="tab-settings">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><g fill="#273947"><circle cx="10" cy="11" r="8"/><circle cx="38" cy="11" r="8"/><ellipse cx="24" cy="25" rx="21" ry="18" fill="#fffdf7" stroke="#273947" stroke-width="2"/><ellipse cx="14" cy="25" rx="6" ry="7"/><ellipse cx="34" cy="25" rx="6" ry="7"/><path d="M20 30h8q-4 8-8 0"/><circle fill="white" cx="16" cy="23" r="2"/><circle fill="white" cx="32" cy="23" r="2"/></g></svg>我的
+    </button>
+  </nav>
+<!--PWA-UPDATE-->
 <div class="updateBar hide" id="updateBar" role="status" aria-live="polite">
   <span>有新版本 · 更新会重新打开页面，进度已自动保存</span>
   <span class="updateActs">
@@ -210,30 +318,36 @@
   </span>
 </div>
 <!--/PWA-UPDATE-->
-  </div>
 </div>
 
 <main id="play" class="hide" aria-label="围棋做题">
-  <header class="play-head">
-    <button type="button" id="quit" class="btn ghost small">〈 返回</button>
-    <span class="play-brand">围棋闯关</span>
-    <div class="dayline hide" id="dayline"><span id="dayLeft"></span><span id="dayTotal"></span></div>
-  </header>
   <div class="play-layout">
     <section class="play-question" aria-label="当前题目">
-      <div class="play-position" id="phead">级位 · 第 1 轮 · 第 1 关 · 第 1 / 10 题</div>
+      <header class="play-head">
+        <button type="button" id="quit" class="btn ghost small">〈 返回</button>
+        <span id="phead" class="sr-only"></span>
+        <b id="playPosition" aria-hidden="true"></b>
+        <span id="clock">本题 60 秒</span>
+      </header>
+      <div class="play-meta">
+        <span id="playRound" aria-hidden="true"></span>
+        <div class="dayline hide" id="dayline"><span id="dayLeft"></span><span id="dayTotal" class="sr-only"></span></div>
+      </div>
       <div class="play-dots" id="playDots" aria-hidden="true"></div>
-      <div class="goal-line"><h2 class="goal" id="goal">死活题：黑先净杀</h2><span id="clock">本题 60 秒</span></div>
+      <div class="goal-line"><span class="coach-panda" id="coach" data-mood="think" aria-hidden="true"></span><h2 class="goal" id="goal"></h2></div>
     </section>
     <div class="wd" id="boardFrame">
       <svg id="svg" viewBox="0 0 400 400" aria-label="围棋棋盘"></svg>
       <div class="mask hide" id="mask">
+        <div id="maskMedals" class="medal-win" role="status"></div>
         <b id="maskTitle">过关</b>
         <span id="maskSub"></span>
         <button class="btn" id="maskBtn">继续</button>
+        <button type="button" class="btn quiet" id="maskBackup" aria-haspopup="dialog">备份进度</button>
       </div>
     </div>
     <section class="play-actions" aria-label="答题反馈与操作">
+      <div id="playScore" aria-label="本关成绩"><span>✓ 对 <b id="pcount">0</b> 题</span><span>× 错 <b id="pwrong">0</b> 题</span></div>
       <div class="fb" id="fb" role="status" aria-live="polite">请在交叉点落子</div>
       <div class="ansRow hide" id="ansRow"></div>
       <div class="acts">
@@ -246,7 +360,6 @@
         <button class="btn quiet danger-action hide" id="restartGuan">重新开始本关</button>
       </div>
       <div class="pinfo">
-        <span id="playScore">本关 对 <b id="pcount">0</b> · 错 <b id="pwrong">0</b></span>
         <span>题库第 <b id="pno">1</b> 号</span>
         <span>最佳第 <b id="pbest">0</b> 轮</span>
       </div>
@@ -255,6 +368,25 @@
 </main>
 
 </div>
+
+<div id="medalToast" class="medal-win" role="status"></div>
+<dialog id="medalDetail" aria-labelledby="medalTitle">
+  <div id="medalArt"></div>
+  <h2 id="medalTitle"></h2>
+  <p id="medalRule"></p><p id="medalState"></p>
+  <button id="detailClose" type="button" class="btn" autofocus>返回勋章墙</button>
+</dialog>
+<dialog id="backupDialog" aria-labelledby="backupTitle" aria-describedby="backupScope">
+  <h2 id="backupTitle">备份进度</h2>
+  <p id="backupProfile"></p>
+  <img id="backupQr" class="hide" alt="当前孩子的练习进度二维码">
+  <p id="backupScope">含进度、勋章、战绩、错题和近 180 天题量。<br>中途落子和设置请用完整文件备份。</p>
+  <p id="backupTip" role="status"></p>
+  <div class="backup-actions">
+    <button type="button" class="btn ghost" id="backupCancel" autofocus>返回</button>
+    <button type="button" class="btn" id="backupConfirm" disabled>确认备份</button>
+  </div>
+</dialog>
 
 <!--PWA-SCRIPT-->
 <script>
@@ -412,6 +544,8 @@
 <script src="data.js"></script>
 <script src="sounds.js"></script>
 <script src="sfx.js"></script>
+<script src="medals.js"></script>
+<script src="medal-art.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

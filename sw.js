@@ -3,17 +3,26 @@
  * 版本号由 build.py 写入，版本一变就换新缓存并清掉旧缓存。
  * 只在 https 或 localhost 下生效；局域网 http://192.168.x.x 不会注册，属预期。
  */
-const V = "v1.0.21";
+const V = "v1.0.32";
 const PREFIX = "gshj-";
 const CACHE = PREFIX + V;
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./medal-wall.css",
+  "./play-adapt.css",
   "./data.js",
   "./sounds.js",
   "./sfx.js",
+  "./medals.js",
+  "./medal-art.js",
   "./app.js",
+  "./hero.png",
+  "./panda.png",
+  "./round650.woff2",
+  "./round900.woff2",
+  "./Font-License.txt",
   "./vendor/qrcode.js",
   "./vendor/jsqr.js",
   "./manifest.webmanifest",
